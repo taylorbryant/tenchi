@@ -1,4 +1,6 @@
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "get_todo"
 title = "Add a declared not-found read operation"
 description = "Add a typed path read whose runtime error, OpenAPI error schema, persistence behavior, and client boundary stay aligned."

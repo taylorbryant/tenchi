@@ -65,7 +65,10 @@ def test_repository_tasks_are_versioned_and_hidden_tests_are_valid_python() -> N
     tasks = list_tasks()
 
     assert [task.id for task in tasks] == [
+        "adopt_todo_jobs",
+        "adopt_todos_tool",
         "complete_todo",
+        "evolve_owner_todos",
         "evolve_todo_contract",
         "get_todo",
         "idempotent_create_todo",
@@ -119,7 +122,14 @@ def test_hidden_tests_pass_the_generated_projects_quality_configuration(
 
 @pytest.mark.parametrize(
     "task_id",
-    ["idempotent_create_todo", "owner_scoped_get_todo"],
+    [
+        "idempotent_create_todo",
+        "evolve_todo_contract",
+        "owner_scoped_get_todo",
+        "evolve_owner_todos",
+        "adopt_todo_jobs",
+        "adopt_todos_tool",
+    ],
 )
 def test_compatibility_sensitive_starting_fixtures_pass_check(
     task_id: str,
@@ -142,6 +152,30 @@ def test_compatibility_sensitive_starting_fixtures_pass_check(
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("task_id", "field"),
+    [("evolve_todo_contract", "description"), ("evolve_owner_todos", "priority")],
+)
+def test_evolution_tasks_can_accept_new_inputs_without_changing_responses(
+    task_id: str,
+    field: str,
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / task_id
+    prepare_workspace(
+        load_task(task_id), workspace, tenchi_root=REPOSITORY_ROOT, sync=False
+    )
+    baseline = json.loads((workspace / "openapi.json").read_text(encoding="utf-8"))
+    candidate = deepcopy(baseline)
+    create = candidate["paths"]["/todos"]["post"]
+    inputs = create["requestBody"]["content"]["application/json"]["schema"]
+    result = create["responses"]["201"]["content"]["application/json"]["schema"]
+    assert field not in inputs["properties"]
+    inputs["properties"][field] = result["properties"][field]
+
+    assert analyze_openapi_compatibility(baseline, candidate).status == "compatible"
 
 
 def test_compatibility_sensitive_tasks_start_after_boundary_prerequisites(
@@ -212,6 +246,10 @@ def test_repository_task_starting_state_is_clean_and_complete(
     )
 
     assert state.baseline_commit
+    for module in ("jobs", "tools", "evaluations", "tasks", "preflight"):
+        assert (workspace / f"app/server/{module}.py").exists() == (
+            task.scaffold == "full"
+        )
     for fixture in task.fixture_files:
         assert (workspace / fixture.relative_path).read_bytes() == (
             fixture.source_path.read_bytes()
@@ -268,7 +306,9 @@ def test_task_loader_rejects_unknown_fields_and_path_traversal(tmp_path: Path) -
     (task_root / "test.py.tmpl").write_text("def test_ok(): ...\n", encoding="utf-8")
     (task_root / "task.toml").write_text(
         """\
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "bad"
 title = "Bad"
 description = "Bad task"
@@ -294,7 +334,7 @@ unknown = true
 
     definition = (task_root / "task.toml").read_text(encoding="utf-8")
     (task_root / "task.toml").write_text(
-        definition.replace("schema_version = 2", "schema_version = true"),
+        definition.replace("schema_version = 3", "schema_version = true"),
         encoding="utf-8",
     )
     with pytest.raises(BenchmarkError, match="unsupported version"):
@@ -384,7 +424,9 @@ def test_task_loader_rejects_unsafe_fixture_paths(tmp_path: Path) -> None:
     (fixture_root / "agents.md").write_text("replacement", encoding="utf-8")
     (task_root / "task.toml").write_text(
         """\
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "unsafe"
 title = "Unsafe"
 description = "Unsafe fixture"
@@ -431,7 +473,9 @@ def test_task_loader_never_exposes_hidden_tests_as_fixture_files(
     )
     (task_root / "task.toml").write_text(
         """\
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "unsafe"
 title = "Unsafe"
 description = "Unsafe fixture"
@@ -699,6 +743,58 @@ def test_evaluation_fails_when_agent_changes_the_task_prompt(
     assert result.steps[1].code == "BENCHMARK_AGENT_TEST_MISSING"
 
 
+@pytest.mark.parametrize("task_id", ["adopt_todos_tool", "adopt_todo_jobs"])
+def test_adoption_allows_only_the_exact_extra_policy_stage(
+    task_id: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_passing_evaluation(monkeypatch)
+    task = load_task(task_id)
+    workspace = tmp_path / "workspace"
+    state = prepare_workspace(task, workspace, tenchi_root=REPOSITORY_ROOT, sync=False)
+    policy = workspace / "tenchi.toml"
+    initial = policy.read_text()
+    expected = initial + f"{task.adopt} = true\n"
+    for invalid in (
+        initial,
+        initial + f"{task.adopt} = false\n",
+        expected.replace("check = true", "check = false"),
+        expected.replace("true", "1"),
+        expected + "evaluations = true\n",
+        "invalid",
+    ):
+        policy.write_text(invalid)
+        assert not evaluate_workspace(task, state).steps[0].ok
+    policy.write_text(expected + "# Retain verification of every existing boundary\n")
+    assert evaluate_workspace(task, state).steps[0].ok
+    (workspace / "AGENTS.md").write_text("modified")
+    assert not evaluate_workspace(task, state).steps[0].ok
+
+
+def test_shared_inputs_are_fingerprinted_and_confined(tmp_path: Path) -> None:
+    root = REPOSITORY_ROOT / "benchmarks/agent_changes/tasks"
+    for name in ("adopt_todo_jobs", "queue_todo_notification", "_shared"):
+        shutil.copytree(root / name, tmp_path / name)
+    original = load_task("adopt_todo_jobs", tasks_root=tmp_path)
+    control = load_task("queue_todo_notification", tasks_root=tmp_path)
+    assert set(control.hidden_tests) < set(original.hidden_tests)
+    assert original.fixture_files == control.fixture_files
+    assert original.digest != control.digest
+    original.hidden_tests[0].write_text("def test_changed(): pass\n")
+    for task in (original, control):
+        assert load_task(task.id, tasks_root=tmp_path).digest != task.digest
+    definition = tmp_path / original.id / "task.toml"
+    text = definition.read_text()
+    for invalid in ('scaffold = "full"', 'scaffold = "extra"'):
+        definition.write_text(text.replace('scaffold = "minimal"', invalid))
+        with pytest.raises(BenchmarkError, match="scaffold"):
+            load_task(original.id, tasks_root=tmp_path)
+    definition.write_text(text.replace("_shared/outbox", "_shared/../adopt_todo_jobs"))
+    with pytest.raises(BenchmarkError, match="stay inside"):
+        load_task(original.id, tasks_root=tmp_path)
+
+
 def test_evaluation_rejects_changes_to_protected_tooling_inputs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -788,7 +884,11 @@ def test_repeated_evaluation_does_not_report_injected_hidden_tests(
         sync=False,
     )
     changed_test = Path(state.workspace) / "tests/test_agent_change.py"
-    changed_test.write_text("def test_agent_change(): assert True\n", encoding="utf-8")
+    changed_test.write_text(
+        "from app.server.context import AppContext\n"
+        "def test_agent_change(): assert AppContext.__name__ == 'AppContext'\n",
+        encoding="utf-8",
+    )
 
     first = evaluate_workspace(task, state)
     second = evaluate_workspace(task, state)
@@ -816,7 +916,11 @@ def test_agent_test_detection_uses_changes_beyond_the_reported_path_limit(
     for index in range(201):
         (generated / f"generated_{index:03}.py").write_text("", encoding="utf-8")
     changed_test = workspace / "tests/test_agent_change.py"
-    changed_test.write_text("def test_agent_change(): assert True\n", encoding="utf-8")
+    changed_test.write_text(
+        "from app.server.context import AppContext\n"
+        "def test_agent_change(): assert AppContext.__name__ == 'AppContext'\n",
+        encoding="utf-8",
+    )
 
     result = evaluate_workspace(task, state)
 
@@ -852,6 +956,40 @@ def test_external_agent_metadata_is_validated_before_hidden_tests_are_installed(
     assert (
         list((Path(state.workspace) / "tests").glob("tenchi_benchmark_hidden*")) == []
     )
+
+
+def test_verify_sees_the_submission_without_evaluator_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_passing_evaluation(monkeypatch)
+    task = load_task("adopt_todos_tool")
+    workspace = tmp_path / "workspace"
+    state = prepare_workspace(task, workspace, tenchi_root=REPOSITORY_ROOT, sync=False)
+    observations: list[bool] = []
+
+    def record_tree(*args: Any, **kwargs: Any) -> StepResult:
+        del args, kwargs
+        observations.append(any((workspace / "tests").glob("tenchi_benchmark_hidden*")))
+        return StepResult("tenchi_verify", "passed", 0, 0.01)
+
+    roots: list[Path] = []
+
+    def record_hidden(name: str, command: tuple[str, ...], **kwargs: Any) -> StepResult:
+        del kwargs
+        assert name == "hidden_acceptance"
+        root = Path(command[-1])
+        assert not root.is_relative_to(workspace)
+        assert len(list(root.glob("test_*.py"))) == len(task.hidden_tests)
+        roots.append(root)
+        return StepResult("hidden_acceptance", "passed", 0, 0.01)
+
+    monkeypatch.setattr(core, "_evaluate_verify", record_tree)
+    monkeypatch.setattr(core, "_evaluate_command", record_hidden)
+    for _ in range(2):
+        evaluate_workspace(task, state)
+    assert observations == [False, False]
+    assert len(roots) == 2
+    assert all(not root.exists() for root in roots)
 
 
 def test_hidden_tests_never_follow_an_agent_created_tests_symlink(
@@ -892,7 +1030,11 @@ def test_verify_step_uses_the_authoritative_agent_result_validator(
         sync=False,
     )
     changed_test = Path(state.workspace) / "tests/test_agent_change.py"
-    changed_test.write_text("def test_agent_change(): assert True\n", encoding="utf-8")
+    changed_test.write_text(
+        "from app.server.context import AppContext\n"
+        "def test_agent_change(): assert AppContext.__name__ == 'AppContext'\n",
+        encoding="utf-8",
+    )
 
     def fake_process(*args: Any, **kwargs: Any) -> Any:
         del args, kwargs
@@ -938,7 +1080,11 @@ def test_agent_writable_virtualenv_cannot_replace_the_evaluator(
     )
     workspace = Path(state.workspace)
     changed_test = workspace / "tests/test_agent_change.py"
-    changed_test.write_text("def test_agent_change(): assert True\n", encoding="utf-8")
+    changed_test.write_text(
+        "from app.server.context import AppContext\n"
+        "def test_agent_change(): assert AppContext.__name__ == 'AppContext'\n",
+        encoding="utf-8",
+    )
     marker = workspace / "agent-evaluator-ran"
     fake_bin = workspace / ".venv/bin"
     fake_bin.mkdir(parents=True)
@@ -959,6 +1105,28 @@ def test_agent_writable_virtualenv_cannot_replace_the_evaluator(
 
     assert result.status == "passed"
     assert not marker.exists()
+
+
+def test_text_report_includes_measured_review_and_usage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = _result("get_todo", ok=True, first_pass=True)
+    second = _result("get_todo", ok=True, first_pass=False)
+    counted = replace(first, agent=replace(first.agent, token_count=120))
+    paths = [str(tmp_path / name) for name in ("a.json", "b.json")]
+    for path, run in zip(paths, (counted, second), strict=True):
+        Path(path).write_text(render_payload(run))
+    assert (
+        main(["report", *paths, "--review-seconds", "90", "--review-seconds", "30"])
+        == 0
+    )
+    text = capsys.readouterr().out
+    assert "1/2 first-pass" in text
+    assert "interventions 1" in text
+    assert "Median tokens 120 (1/2 reported)" in text
+    assert "Median review time 60s" in text
+    assert main(["report", *paths, "--review-seconds", "90"]) == 1
+    assert "one --review-seconds" in capsys.readouterr().err
 
 
 def test_summary_reports_pass_and_first_pass_rates() -> None:

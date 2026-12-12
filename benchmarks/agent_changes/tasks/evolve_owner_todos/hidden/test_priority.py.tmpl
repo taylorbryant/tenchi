@@ -1,0 +1,97 @@
+from pathlib import Path
+
+import aiosqlite
+from tenchi.testing import open_http
+
+from app.infra.memory_todo_repository import MemoryTodoRepository
+from app.server.asgi import build_app
+from app.shared.users import OwnerScope
+
+ALICE = {"Authorization": "Bearer alice-token"}
+BOB = {"Authorization": "Bearer bob-token"}
+
+
+async def test_owner_update_is_durable_and_old_clients_still_work(
+    tmp_path: Path,
+) -> None:
+    database = str(tmp_path / "todos.db")
+    async with aiosqlite.connect(database) as db:
+        await db.execute(
+            "CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT NOT NULL, "
+            "completed INTEGER NOT NULL DEFAULT 0, owner_id TEXT)"
+        )
+        await db.execute(
+            "INSERT INTO todos VALUES ('old', 'Keep this', 1, 'alice'), "
+            "('unowned', 'Private', 0, NULL)"
+        )
+        await db.commit()
+
+    old = {"id": "old", "title": "Keep this", "completed": True, "priority": 0}
+    async with open_http(build_app(database)) as http:
+        assert (await http.get("/todos", headers=ALICE)).json() == [old]
+        assert (await http.patch("/todos/old", json={"priority": 2})).status_code == 401
+        for item in ("old", "missing", "unowned"):
+            denied = await http.patch(
+                f"/todos/{item}", headers=BOB, json={"priority": 3}
+            )
+            assert denied.status_code == 404
+            assert denied.headers["x-tenchi-error-source"] == "app"
+            assert denied.json()["code"] == "TODO_NOT_FOUND"
+        forged = await http.patch(
+            "/todos/old", headers=BOB, json={"owner_id": "alice", "priority": 1}
+        )
+        assert forged.status_code in {404, 422}
+        for body in ({}, {"priority": -1}, {"priority": 4}, {"priority": 1.5}):
+            assert (
+                await http.patch("/todos/old", headers=ALICE, json=body)
+            ).status_code == 422
+        assert (await http.get("/todos", headers=ALICE)).json() == [old]
+        assert (
+            await http.post(
+                "/todos", headers=ALICE, json={"title": "Invalid", "priority": 4}
+            )
+        ).status_code == 422
+        updated = await http.patch("/todos/old", headers=ALICE, json={"priority": 3})
+        assert updated.status_code == 200
+        assert updated.json() == {**old, "priority": 3}
+        created = await http.post(
+            "/todos", headers=BOB, json={"title": "Previous client"}
+        )
+        assert created.status_code == 201
+        assert created.json()["priority"] == 0
+        new = await http.post(
+            "/todos", headers=ALICE, json={"title": "New", "priority": 2}
+        )
+        assert new.status_code == 201
+        assert new.json()["priority"] == 2
+        assert "owner_id" not in new.json()
+        doc = (await http.get("/openapi.json")).json()
+        op = doc["paths"]["/todos/{todo_id}"]["patch"]
+        assert op.get("security", doc["security"]) == [{"bearerAuth": []}]
+        assert "TODO_NOT_FOUND" in str(op["responses"]["404"])
+        assert "UNAUTHORIZED" in str(op["responses"]["401"])
+
+    async with open_http(build_app(database)) as http:
+        assert (await http.get("/todos", headers=ALICE)).json() == [
+            updated.json(),
+            new.json(),
+        ]
+        assert (await http.get("/todos", headers=BOB)).json() == [created.json()]
+    async with aiosqlite.connect(database) as db:
+        assert await (
+            await db.execute("SELECT title FROM todos WHERE id='unowned'")
+        ).fetchone() == ("Private",)
+
+
+async def test_memory_priority_changes_require_the_correct_owner() -> None:
+    repo = MemoryTodoRepository()
+    alice = OwnerScope(owner_id="alice")
+    bob = OwnerScope(owner_id="bob")
+    created = await repo.create(owner=alice, title="Example")
+    assert created.priority == 0
+    assert await repo.set_priority(owner=bob, todo_id=created.id, priority=1) is None
+    assert (await repo.list(owner=alice))[0].priority == 0
+    updated = await repo.set_priority(owner=alice, todo_id=created.id, priority=2)
+    assert updated is not None and updated.priority == 2
+    assert await repo.list(owner=alice) == [updated]
+    assert await repo.list(owner=bob) == []

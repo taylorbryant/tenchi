@@ -1,4 +1,6 @@
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "complete_todo"
 title = "Add a persisted completion operation"
 description = "Carry one state-changing HTTP operation through the contract, use case, port, adapters, route, tests, and OpenAPI snapshot."

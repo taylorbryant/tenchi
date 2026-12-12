@@ -31,6 +31,13 @@
             "title": "Id",
             "type": "string"
           },
+          "priority": {
+            "default": 0,
+            "maximum": 3,
+            "minimum": 0,
+            "title": "Priority",
+            "type": "integer"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -195,6 +202,7 @@
                     "value": {
                       "completed": false,
                       "id": "todo_123",
+                      "priority": 0,
                       "title": "Buy milk"
                     }
                   }
@@ -208,6 +216,13 @@
                     "id": {
                       "title": "Id",
                       "type": "string"
+                    },
+                    "priority": {
+                      "default": 0,
+                      "maximum": 3,
+                      "minimum": 0,
+                      "title": "Priority",
+                      "type": "integer"
                     },
                     "title": {
                       "title": "Title",

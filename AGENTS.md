@@ -84,11 +84,15 @@ conversation history. Apply these defaults to implementation and review:
   - `errors.py` — `ErrorDef`, `AppError`, framework error definitions, the
     standard envelope.
   - `server.py` — `create_app`, lifespan/state, hooks, request dispatch.
+    `_server_bindings.py` compiles adapters and `_server_responses.py` checks
+    and serializes successful responses before the request scope exits.
   - `webhooks.py` — exact-body verifier bindings for signed inbound deliveries.
   - `execution.py` — `execute`/`open_context`: run use cases with the
     server's boundary guarantees from any entrypoint (workers, scripts).
   - `client.py` — the contract-driven typed httpx client and payload-safe
-    outbound outcomes.
+    outbound outcomes. `_client_validation.py` handles adapter preflight and
+    parameter round trips. `_request_numbers.py` checks finite input on both
+    client and server.
   - `opentelemetry.py` — the optional payload-safe OpenTelemetry observer
     bundle; applications own SDK providers, exporters, and shutdown.
   - `retries.py` — explicit bounded retry policies for transport failures,
@@ -107,8 +111,9 @@ conversation history. Apply these defaults to implementation and review:
   - `compatibility.py` — conservative compatibility analysis for
     Tenchi-generated OpenAPI documents, job-message manifests, application-tool
     manifests, and evaluation-policy manifests.
-  - `_schema_compatibility.py` — directional JSON Schema comparison used by
-    the compatibility analyzer.
+  - `_schema_compatibility.py` — directional JSON Schema comparison and shared
+    JSON helpers. `_compatibility_http.py` inspects OpenAPI operations and
+    `_manifest_validation.py` checks job, tool, and evaluation manifest shape.
   - `snapshots.py` — canonical OpenAPI, job-message, application-tool, and
     evaluation-policy snapshot rendering and readable drift diagnostics used
     by the CLI.
@@ -117,7 +122,14 @@ conversation history. Apply these defaults to implementation and review:
     job, task, tool, and evaluation modules (as files or packages, in the
     working tree or at a baseline commit), and the shared loader that `map`,
     `check`, and `verify` use to treat them as not configured.
-  - `cli.py` + `scaffold.py` — the `tenchi` CLI and its string templates.
+  - `cli.py` dispatches commands. `_cli_parser.py` defines the arguments,
+    `_cli_output.py` renders validated results, and `_cli_manifests.py`,
+    `_cli_evaluations.py`, and `_cli_openapi.py` handle their CLI commands.
+    `scaffold.py` holds the application and generator templates.
+  - `_app_map.py` builds and projects the graph. `_app_map_models.py` defines
+    records and wire payloads. `_app_map_syntax.py` resolves source names,
+    `_app_map_discovery.py` finds declarations and relationships, and
+    `_app_map_runtime.py` matches them to registered boundaries.
   - `_capability_operations.py` — create-only application-tools adoption,
     shared by the CLI and coding-agent MCP preview.
   - `_generation.py` — contract-driven source rendering and the explicit
@@ -153,9 +165,11 @@ conversation history. Apply these defaults to implementation and review:
   reindexing, preflight, and evaluation gates without requiring model
   credentials in CI.
 - `benchmarks/agent_changes/` — a vendor-neutral development benchmark that
-  renders fresh generated applications, optionally applies content-addressed
-  task-owned starting fixtures, withholds repository-owned acceptance tests
-  until evaluation, and records payload-safe agent and `verify` results.
+  renders minimal or full applications from version 3 tasks, applies declared
+  fixtures, and runs `verify` before executing withheld acceptance tests
+  from a temporary directory outside the submitted application.
+  An adoption task allows only the named extra true stage in `tenchi.toml`.
+  Keep shared inputs content-addressed and the result protocol payload-safe.
   Normal CI validates the harness but never invokes a model.
 - `CHANGELOG.md` — Keep a Changelog format; maintain an `[Unreleased]`
   section during a development cycle.
@@ -280,6 +294,9 @@ API shape:
   exactly one natural reading (`route(contract, use_case)`).
 - Boundary validation accepts any type Pydantic can validate (via
   `TypeAdapter`), not just `BaseModel` subclasses.
+- Reject non-finite HTTP request numbers before calling a use case or sending
+  a typed request. Check built-in numeric and UUID path converter shapes when
+  binding routes, and validate client path values after conversion.
 - Ordinary JSON responses must satisfy their published serialization schema
   and revalidate from the emitted bytes before the request scope commits.
   Response field aliases must be accepted by the same type's validation aliases;
@@ -342,7 +359,8 @@ API shape:
   declare one required, non-empty string `Idempotency-Key` header. This is
   checked and published to OpenAPI; it never substitutes for
   `run_idempotently()` or correct transaction placement.
-- Client retries treat a valid `Retry-After` as a minimum wait. If it exceeds
+- Client retries treat a valid wire `Retry-After` as a minimum wait, including
+  code-selected errors whose `ErrorDef` omits the header. If it exceeds
   the policy's delay cap or remaining total timeout, stop with the current
   response error; never clamp the server's delay downward.
 - Application-level quotas use `enforce_rate_limit()` with a `RateLimitStore`
@@ -362,8 +380,9 @@ API shape:
 
 ## CLI expectations
 
-Every pytest subprocess launched by `check` or `verify` clears inherited
-`PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and `PYTHONPATH`. Project-owned pytest
+Every check step launches its installed module with Python's `-P` option and
+clears inherited `PYTHONPATH`. Every pytest subprocess also clears inherited
+`PYTEST_ADDOPTS` and `PYTEST_PLUGINS`. Project-owned pytest
 configuration, conftest files, and plugins remain authoritative and cooperative.
 
 The CLI is product surface. New applications and structural generator output
@@ -459,7 +478,8 @@ a job or narrowing its accepted input is breaking because durable queues may
 still contain older messages. `check` performs exact drift checking and
 `verify` compares the manifest with the historical Git baseline. Every
 `job_message()` serialization must satisfy the published input schema and pass
-strict consumer revalidation. Compatibility proves that the new consumer can
+strict consumer revalidation without changing the validated value.
+Compatibility proves that the new consumer can
 read historical messages; deploy compatible consumers before new producers.
 The public `tenchi.mcp` module is a separate adapter for an application's own
 `ToolGroup`. Its MCP schemas and structured result envelope have their own
@@ -509,11 +529,13 @@ closed.
 The receipt distinguishes passed, failed, skipped, not-configured, and
 not-verifiable evidence. It records the current HEAD, dirty state, and a
 canonical digest of tracked and nonignored untracked paths below the application
-root. Git repository-selection environment variables cannot redirect the
-receipt to another checkout. Recheck that identity after every project-owned
-execution or import and at the end; any observed persistent change fails the
-receipt as a source error. It never writes
-snapshots. A missing job, tool, or evaluation snapshot is a first adoption when the
+root. Only project `.gitignore` rules exclude untracked files. Files hidden
+by machine-local exclusions still mark the source dirty, and source symlinks
+must resolve inside the app root. Git repository-selection environment
+variables cannot redirect the receipt to another checkout. Recheck that
+identity after every project-owned execution or import and at the end. Any
+observed persistent change fails the receipt as a source error. Verification
+never writes snapshots. A missing job, tool, or evaluation snapshot is a first adoption when the
 composition module did not exist at the baseline commit and otherwise requires
 the explicit `--allow-missing-job-baseline`, `--allow-missing-tool-baseline`, or
 `--allow-missing-evaluation-baseline` override. A stage omitted from
@@ -561,8 +583,9 @@ plan ID outside the edited worktree when exact intent needs independent review.
   the API.
 - Keep current releases in the root, taskboard, and Fieldnotes lockfiles, but
   preserve a dependency's declared lower bound until compatibility, security,
-  or a required API proves that it must rise. The Python 3.12 `lowest-direct`
-  CI job makes those published compatibility claims executable.
+  or a required API proves that it must rise. Python 3.12 CI smoke-tests the
+  installed wheel with exact direct runtime minimums and no dev group, then
+  separately runs the suite with `lowest-direct` and development dependencies.
 - Bump `pyproject.toml` and `src/tenchi/__init__.py::__version__` together
   at the *start* of a development cycle, so `main` never claims a version
   PyPI already owns.

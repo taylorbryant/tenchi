@@ -1,0 +1,11 @@
+schema_version = 3
+scaffold = "minimal"
+adopt = ""
+id = "evolve_owner_todos"
+title = "Change priority on an authenticated user's persisted todos"
+description = "Evolve a live SQLite schema, preserve existing API clients, and prevent cross-owner updates."
+prompt = "prompt.md"
+fixture = "_shared/owner"
+hidden_tests = ["hidden/test_priority.py.tmpl"]
+agent_timeout_seconds = 1200
+evaluation_timeout_seconds = 300

@@ -6,6 +6,7 @@ import argparse
 import sys
 from dataclasses import replace
 from pathlib import Path
+from statistics import median
 from typing import NoReturn, cast
 
 from .core import (
@@ -134,16 +135,37 @@ def _dispatch(arguments: argparse.Namespace) -> int:
         if arguments.json:
             print(render_payload(summary), end="")
         else:
+            reviews: list[int] = arguments.review_seconds
+            if reviews and len(reviews) != len(results):
+                raise BenchmarkError("supply one --review-seconds per result, in order")
             print(
-                f"benchmark: {summary.passed}/{summary.runs} passed; "
+                f"Benchmark  {summary.passed}/{summary.runs} passed, "
                 f"{summary.first_passed}/{summary.runs} first-pass"
             )
             for task in summary.tasks:
+                group = [
+                    (i, run.agent)
+                    for i, run in enumerate(results)
+                    if run.task == task.task and run.task_digest == task.task_digest
+                ]
+                tokens = [a.token_count for _, a in group if a.token_count is not None]
+                durations = [a.duration_seconds for _, a in group]
+                interventions = sum(a.interventions for _, a in group)
                 print(
-                    f"  {task.task}@{task.task_digest[7:19]}: "
-                    f"{task.passed}/{task.runs} passed; "
-                    f"{task.first_passed}/{task.runs} first-pass"
+                    f"  {task.task}@{task.task_digest[7:19]}  "
+                    f"{task.passed}/{task.runs} passed, "
+                    f"{task.first_passed}/{task.runs} first-pass, "
+                    f"interventions {interventions}"
                 )
+                print(f"    Median run time {median(durations):g}s")
+                if tokens:
+                    print(
+                        f"    Median tokens {median(tokens):g} "
+                        f"({len(tokens)}/{task.runs} reported)"
+                    )
+                if reviews:
+                    elapsed = median(reviews[i] for i, _ in group)
+                    print(f"    Median review time {elapsed:g}s")
         return 0 if summary.passed == summary.runs else 1
     return _unreachable(command)
 
@@ -188,7 +210,15 @@ def _parser() -> argparse.ArgumentParser:
 
     report = subparsers.add_parser("report", help="Aggregate result JSON files")
     report.add_argument("results", nargs="+")
-    report.add_argument("--json", action="store_true")
+    output = report.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument(
+        "--review-seconds",
+        action="append",
+        default=[],
+        type=_non_negative_int,
+        help="Human review time, once per result in input order (text only)",
+    )
 
     usage = subparsers.add_parser(
         "record-usage",

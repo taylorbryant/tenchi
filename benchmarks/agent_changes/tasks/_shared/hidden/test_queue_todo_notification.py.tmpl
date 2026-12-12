@@ -19,11 +19,10 @@ async def test_create_persists_a_validated_job_in_the_same_unit_of_work(
 
     assert created.status_code == 201
     async with aiosqlite.connect(database_path) as connection:
-        rows = await (
-            await connection.execute(
-                "SELECT job, payload FROM outbox WHERE processed = 0 ORDER BY id"
-            )
-        ).fetchall()
+        cursor = await connection.execute(
+            "SELECT job, payload FROM outbox WHERE processed = 0 ORDER BY id"
+        )
+        rows = list(await cursor.fetchall())
 
     assert len(rows) == 1
     assert rows[0][0] == "todos.created"
@@ -63,14 +62,10 @@ async def test_outbox_failure_rolls_back_the_todo_insert(tmp_path: Path) -> None
 
     assert failed.status_code == 500
     async with aiosqlite.connect(database_path) as connection:
-        todo_count = (
-            await (await connection.execute("SELECT COUNT(*) FROM todos")).fetchone()
-        )[0]
-        outbox_count = (
-            await (await connection.execute("SELECT COUNT(*) FROM outbox")).fetchone()
-        )[0]
-    assert todo_count == 0
-    assert outbox_count == 0
+        todos = await connection.execute("SELECT COUNT(*) FROM todos")
+        outbox = await connection.execute("SELECT COUNT(*) FROM outbox")
+        assert await todos.fetchone() == (0,)
+        assert await outbox.fetchone() == (0,)
 
 
 def test_job_is_registered_and_the_snapshot_is_current() -> None:

@@ -1,4 +1,6 @@
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "idempotent_create_todo"
 title = "Make a declared retry protocol durable"
 description = "Implement the published idempotency protocol through durable transaction-scoped storage."
