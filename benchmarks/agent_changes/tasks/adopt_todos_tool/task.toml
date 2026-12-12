@@ -1,0 +1,11 @@
+schema_version = 3
+scaffold = "minimal"
+adopt = "tools"
+id = "adopt_todos_tool"
+title = "Adopt a first application tool in a minimal app"
+description = "Bind existing application behavior to a transport-neutral, read-only tool and protect its manifest."
+prompt = "prompt.md"
+fixture = ""
+hidden_tests = ["_shared/hidden/test_list_todos_tool.py.tmpl", "_shared/hidden/test_adoption.py.tmpl"]
+agent_timeout_seconds = 1200
+evaluation_timeout_seconds = 300

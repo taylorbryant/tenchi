@@ -32,6 +32,8 @@ from .contracts import (
     ResponseT,
     _object_schema,  # pyright: ignore[reportPrivateUsage]
     _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
+    _schema_has_uuid_format,  # pyright: ignore[reportPrivateUsage]
+    _schema_json_types,  # pyright: ignore[reportPrivateUsage]
     _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
 )
 from .errors import (
@@ -424,7 +426,7 @@ def _check_params_match_path(contract: Contract[Any, Any]) -> None:
             "describe object-shaped input"
         )
     try:
-        _request_parameter_fields(
+        parameters = _request_parameter_fields(
             schema,
             location="path",
             label=f"route({contract.name!r}) params type {_type_name(params_type)}",
@@ -432,12 +434,33 @@ def _check_params_match_path(contract: Contract[Any, Any]) -> None:
         )
     except ConfigurationError as exc:
         raise RouteBindingError(str(exc)) from exc
-    fields = set(object_schema.get("properties", {}))
+    by_name = dict(parameters)
+    fields = set(by_name)
     if fields != placeholders:
         raise RouteBindingError(
             f"route({contract.name!r}): params model fields {sorted(fields)} "
             f"do not match path template parameters {sorted(placeholders)}"
         )
+
+    # Starlette passes converted Python values, not the text of the segment.
+    # Reject incompatible built-in shapes without guessing custom converters.
+    for match in _PATH_PARAMETER.finditer(contract.path):
+        name, converter = match.groups()
+        if converter not in {"int", "float", "uuid"}:
+            continue
+        field = by_name[name]
+        if converter == "uuid":
+            compatible = _schema_has_uuid_format(schema, field)
+        else:
+            types = _schema_json_types(schema, field, seen_refs=set()) or frozenset()
+            compatible = "number" in types or (
+                converter == "int" and "integer" in types
+            )
+        if not compatible:
+            raise RouteBindingError(
+                f"route({contract.name!r}): path parameter {name!r} is incompatible "
+                f"with the {converter!r} converter"
+            )
 
 
 def _check_idempotency_header(contract: Contract[Any, Any]) -> None:

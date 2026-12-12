@@ -616,7 +616,7 @@ def test_starlette_path_converters_are_normalized_for_openapi() -> None:
 
 def test_converter_routes_that_collide_in_openapi_are_rejected() -> None:
     class Params(BaseModel):
-        item_id: str
+        item_id: int
 
     first = contract(
         method="GET", path="/items/{item_id:int}", params=Params, response=Item
@@ -626,7 +626,7 @@ def test_converter_routes_that_collide_in_openapi_are_rejected() -> None:
     )
 
     async def handler(params: Params, context: Context) -> Item:
-        return Item(name=params.item_id)
+        return Item(name=str(params.item_id))
 
     group = route_group(route(first, handler), route(second, handler))
 

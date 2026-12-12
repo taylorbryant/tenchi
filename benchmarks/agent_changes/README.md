@@ -1,4 +1,4 @@
-# Tenchi coding-agent benchmark v2
+# Tenchi coding-agent benchmark v3
 
 This benchmark measures whether a coding agent can turn a user-style backend
 request into a production-shaped Tenchi change without human rescue. It is a
@@ -12,28 +12,32 @@ those files before dependency synchronization and the immutable baseline
 commit. The agent receives only that starting application, its generated
 `AGENTS.md`, and `TASK.md`.
 
-After the agent exits, the harness installs repository-owned hidden acceptance
-tests and requires both those tests and `tenchi verify` against the immutable
-starting commit to pass. Hidden tests never exist in the workspace while the
-agent is running.
+The harness runs changed tests and verifies the submitted application against
+the immutable starting commit. It then runs the withheld acceptance tests
+from a separate temporary directory. This keeps evaluator files out of the
+source receipt, project lint, type checks, and project pytest collection.
 
-The task digest covers the task corpus, evaluator harness, and current Tenchi
-framework source. A framework or evaluator change therefore produces a new
-benchmark identity instead of silently mixing unlike runs.
+The task digest covers the starting configuration, fixtures, hidden tests,
+evaluator, and current framework source. Changes produce a new benchmark
+identity. Task format version 3 keeps the version 1 result protocol.
 
-The v2 corpus retains the three focused scaffold tasks and adds five
-production-shaped changes:
+## Choose a task
 
-- a persisted state-changing HTTP operation;
-- a read operation with a declared, machine-readable application error; and
-- a read-only application tool bound to existing behavior;
-- additive evolution of a persisted request and response contract;
-- authenticated, owner-scoped behavior that prevents cross-user reads;
-- a retry-safe unsafe command backed by durable, transaction-scoped
-  idempotency;
-- a validated background-job message persisted through a transactional
-  outbox; and
-- diagnosis and repair of a declared but unregistered application tool.
+| Minimal starter | Full starter | What to compare |
+| --- | --- | --- |
+| `adopt_todos_tool` | `list_todos_tool` | Expose existing behavior as a read-only tool. |
+| `adopt_todo_jobs` | `queue_todo_notification` | Enqueue a validated job in the same SQLite transaction as creation. |
+| `evolve_owner_todos` | | Persist priority, migrate existing rows, and prevent cross-user updates. |
+
+The first two pairs share behavioral acceptance tests. The minimal tasks also
+require the initial composition, manifest, and policy stage. The other full
+starter tasks cover completion, declared errors, optional descriptions,
+owner-scoped reads, durable idempotency, and missing tool registration.
+
+The description and priority fixtures reserve the response fields before
+the starting commit. Tenchi classifies new response properties as breaking.
+These tasks can therefore add optional request fields, storage, and behavior
+without requiring an incompatible change or a weaker gate.
 
 Each task has one narrow user outcome. A passing result means the submitted
 change satisfied that task's hidden acceptance checks and Tenchi's verification
@@ -131,20 +135,23 @@ The complete list, state, result, and summary shapes are retained in
 `protocol-v1.json`. Bump the benchmark protocol version and retain the previous
 snapshot before making a breaking or ambiguous machine-readable change.
 
-Evaluation never trusts commands from the agent-writable `.venv`. It runs
-pytest and Tenchi through the benchmark process's interpreter, with a retained
-pytest configuration for hidden tests. `TASK.md`, `AGENTS.md`, `.mcp.json`,
-`.gitignore`, `pyproject.toml`, `tenchi.toml`, and `uv.lock` are protected
-benchmark inputs: changing any of them fails task integrity. The tasks require
-no dependency changes.
+Evaluation uses the harness interpreter and its pytest configuration.
+`TASK.md`, `AGENTS.md`, `.mcp.json`, `.gitignore`, `pyproject.toml`, and
+`uv.lock` are protected. `tenchi.toml` is also protected except for the
+specific adoption change described below.
 
 ## Understand task-owned starting files
 
-Task definitions use schema version 2. Their `fixture` field is empty for a
-scaffold-only task or names a directory below the task. Files below that
-directory replace or add paths in the generated application before its baseline
-commit. Fixture bytes contribute to the task digest, so changing an adapter or
-starting condition creates a new benchmark identity.
+Each version 3 task declares `scaffold = "minimal"` or `scaffold = "full"`.
+Ordinary tasks set `adopt = ""`. A minimal task may instead specify
+`adopt = "tools"` or `adopt = "jobs"`. The submission must add that exact
+boolean `true` stage under `[verify]` and preserve all other policy values.
+Comments and key order do not affect this comparison.
+
+The `fixture` field is empty or names a directory of starting files. Fixture
+and hidden-test paths resolve within their task, or within `tasks/_shared/`
+for paths beginning with `_shared/`. Only the fixture enters the starting
+workspace. Both sets of bytes contribute to the task digest.
 
 Fixtures cannot contain symlinks, hidden acceptance-test paths, Git or virtual
 environment state, or protected benchmark inputs. They are starting code, not
@@ -182,10 +189,10 @@ evidence. Use `--agent-status external` only when the surrounding system cannot
 report the process outcome; such a run can pass evaluation but is not counted
 as first-pass evidence.
 
-Evaluation runs every changed `test_*.py` file explicitly before it injects the
-hidden acceptance tests. It leaves those hidden tests in the disposable
-workspace for debugging, so never resume the agent or reuse that workspace for
-another measured attempt after evaluation.
+Evaluation runs every changed `test_*.py` file explicitly and runs historical
+verification before running hidden tests. The harness removes the temporary
+test directory after evaluation. For debugging, the original templates remain
+in the benchmark checkout. Prepare a fresh workspace for each measured run.
 
 ## Aggregate repetitions
 
@@ -206,6 +213,24 @@ from different revisions of the same named task from being aggregated together.
 `first_pass` additionally requires attempt 1 and zero human interventions.
 Pass rates diagnose workflow friction; they are not broad claims about a model's
 coding ability.
+
+For a paired comparison, keep the agent label, model, interface, time limit,
+and intervention policy fixed. Record active human review time separately
+from agent time. Start when opening the diff, stop after deciding whether the
+behavior and tests meet the prompt, and omit interruptions. Supply one
+`--review-seconds` per result in the same order.
+
+```sh
+uv run python -m benchmarks.agent_changes report \
+  /tmp/tools-minimal-1.json /tmp/tools-full-1.json \
+  --review-seconds 240 --review-seconds 190
+```
+
+The text report groups results by task and digest and shows intervention
+totals, median agent time, median reported tokens with sample counts, and
+median review time when supplied. Missing token counts are excluded. Review
+times stay outside the JSON protocol and the agent workspace. Record any
+confusing step separately so that a timing difference can be investigated.
 
 Normal CI tests the task loader, workspace isolation, process lifecycle,
 payload schemas, hidden-test syntax, and report aggregation. It does not invoke

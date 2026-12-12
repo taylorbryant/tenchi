@@ -1,0 +1,11 @@
+schema_version = 3
+scaffold = "minimal"
+adopt = "jobs"
+id = "adopt_todo_jobs"
+title = "Add a transactional job to a minimal app"
+description = "Declare and register a durable job message, then enqueue it through a transaction-scoped outbox with the state change it announces."
+prompt = "prompt.md"
+fixture = "_shared/outbox"
+hidden_tests = ["_shared/hidden/test_queue_todo_notification.py.tmpl", "_shared/hidden/test_adoption.py.tmpl"]
+agent_timeout_seconds = 1200
+evaluation_timeout_seconds = 300

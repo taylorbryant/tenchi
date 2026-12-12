@@ -27,6 +27,7 @@ from pydantic import ConfigDict, TypeAdapter, ValidationError, with_config
 from typing_extensions import TypedDict
 
 from ._validation import payload_safe_validation_issues
+from ._values import same_python_value
 from .errors import ConfigurationError, TenchiError
 from .execution import (
     UseCaseObserver,
@@ -186,7 +187,11 @@ def job_message[RequestT, ResultT](
     declaration: Job[RequestT, ResultT],
     request: RequestT,
 ) -> JobMessage:
-    """Validate and serialize one producer message before it is enqueued."""
+    """Validate and serialize one producer message before it is enqueued.
+
+    The published schema and a strict consumer round trip must both pass.
+    A serializer that changes the validated value raises JobBindingError.
+    """
     _require_job(declaration, label="job_message")
     adapter = declaration._request_adapter  # pyright: ignore[reportPrivateUsage]
     validated = adapter.validate_python(request)
@@ -194,7 +199,7 @@ def job_message[RequestT, ResultT](
     if payload_json is None:
         raise JobBindingError(
             f"job_message({declaration.name!r}): serialized payload does not "
-            "match the published input schema"
+            "match the published input schema or preserve the request value"
         )
     return JobMessage(
         name=declaration.name,
@@ -209,7 +214,7 @@ def _serialized_job_payload(
 ) -> bytes | None:
     try:
         payload_json = adapter.dump_json(
-            validated,
+            deepcopy(validated),
             by_alias=True,
             round_trip=True,
             warnings="error",
@@ -219,7 +224,9 @@ def _serialized_job_payload(
         validator.validate(serialized)
         # Strict JSON validation prevents coercion from hiding a serializer
         # that emits a different wire type than the published input schema.
-        adapter.validate_json(payload_json, strict=True)
+        restored = adapter.validate_json(payload_json, strict=True)
+        if not same_python_value(validated, restored):
+            return None
     except (CancelledError, KeyboardInterrupt):
         raise
     except Exception:

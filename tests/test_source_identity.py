@@ -98,6 +98,34 @@ def test_source_identity_includes_every_git_visible_state(
     assert changed.dirty is True
 
 
+@pytest.mark.parametrize("local", [False, True])
+def test_local_exclusions_cannot_hide_untracked_source(
+    tmp_path: Path, local: bool
+) -> None:
+    root = _repository(tmp_path)
+    exclude = root / ".git/info/exclude"
+    if local:
+        exclude = root / ".git/local-exclusions"
+        _git(root, "config", "core.excludesFile", str(exclude))
+    exclude.write_text("local.py\n")
+    initial = source_identity(root)
+    (root / "local.py").write_text("value = 1\n")
+    assert not _git(root, "status", "--porcelain")
+    current = source_identity(root)
+    assert current.dirty and current.tree_digest != initial.tree_digest
+    (root / "local.py").write_text("value = 2\n")
+    assert source_identity(root).tree_digest != current.tree_digest
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires symlinks")
+def test_source_identity_rejects_external_symlink_targets(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    (root / "outside.py").symlink_to("../outside.py")
+    _git(root, "add", "outside.py")
+    with pytest.raises(SourceIdentityError, match="outside the app root"):
+        source_identity(root)
+
+
 def test_source_identity_excludes_ignored_paths(tmp_path: Path) -> None:
     root = _repository(tmp_path)
     initial = source_identity(root)

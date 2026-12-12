@@ -1,0 +1,17 @@
+import tomllib
+from pathlib import Path
+
+
+def test_only_the_requested_capability_is_composed() -> None:
+    policy = tomllib.loads(Path("tenchi.toml").read_text())["verify"]
+    modules = {"jobs", "tools", "tasks", "evaluations", "preflight"}
+    present = {
+        name
+        for name in modules
+        if Path(f"app/server/{name}.py").is_file()
+        or Path(f"app/server/{name}/__init__.py").is_file()
+    }
+    expected = modules.intersection(policy)
+    assert len(expected) == 1
+    assert present == expected
+    assert Path(f"{next(iter(expected))}.json").is_file()

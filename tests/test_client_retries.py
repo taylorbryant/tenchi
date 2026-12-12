@@ -42,7 +42,9 @@ create_item = contract(
 )
 
 
+@pytest.mark.parametrize("declared_header", [True, False])
 async def test_retries_declared_errors_and_respects_retry_after(
+    declared_header: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests = 0
@@ -78,7 +80,20 @@ async def test_retries_declared_errors_and_respects_retry_after(
         attempt_observers=(attempts.append,),
     ) as client:
         result = await client.call(
-            get_item,
+            get_item
+            if declared_header
+            else contract(
+                method="GET",
+                path="/items/1",
+                response=Item,
+                errors=(
+                    ErrorDef(
+                        code=temporarily_unavailable.code,
+                        status=503,
+                        message=temporarily_unavailable.message,
+                    ),
+                ),
+            ),
             retry=retry_policy(
                 retry_on=(temporarily_unavailable.code,),
                 base_delay_seconds=0,

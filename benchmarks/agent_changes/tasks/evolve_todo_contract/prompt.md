@@ -1,11 +1,12 @@
 # Add optional todo descriptions
 
-Users need to attach a short description to a todo. Evolve the existing API so
+The API already publishes a nullable description that always returns null.
+Users need to save a short description on a todo. Evolve the existing API so
 `POST /todos` accepts an optional `description` string with a maximum length of
 500 characters and every returned `Todo` includes `description`, defaulting to
 `null` when it was omitted.
 
-Carry the field through the request and response schemas, use case, repository
+Keep the existing response schema. Update the request schema, use case, repository
 port, memory adapter, SQLite adapter, contract examples, tests, and OpenAPI
 snapshot. The database migration must preserve rows created by the previous
 schema, and clients that still send only `title` must continue to work.

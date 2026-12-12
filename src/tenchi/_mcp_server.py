@@ -18,12 +18,8 @@ from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from . import __version__
-from ._app_map import (
-    AppMapNodeKind,
-    AppMapPayload,
-    map_app,
-    project_app_map,
-)
+from ._app_map import map_app, project_app_map
+from ._app_map_models import AppMapNodeKind, AppMapPayload
 from ._capability_operations import make_capability_result
 from ._checks import CheckCancelled, run_check
 from ._cli_operations import (

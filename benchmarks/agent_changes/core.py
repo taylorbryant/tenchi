@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -14,8 +15,8 @@ import threading
 import time
 import tomllib
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Literal, cast
@@ -48,7 +49,7 @@ from .models import (
 _BENCHMARK_ROOT = Path(__file__).parent
 _REPOSITORY_ROOT = _BENCHMARK_ROOT.parents[1]
 _TASKS_ROOT = _BENCHMARK_ROOT / "tasks"
-_TASK_SCHEMA_VERSION = 2
+_TASK_SCHEMA_VERSION = 3
 _TASK_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-")
 _COMMIT_LENGTHS = {40, 64}
 _MAX_CAPTURE_BYTES = 2_000_000
@@ -85,7 +86,7 @@ def list_tasks(*, tasks_root: Path = _TASKS_ROOT) -> tuple[BenchmarkTask, ...]:
     tasks = tuple(
         load_task(path.name, tasks_root=tasks_root)
         for path in sorted(tasks_root.iterdir(), key=lambda item: item.name)
-        if path.is_dir()
+        if path.is_dir() and path.name != "_shared"
     )
     if not tasks:
         raise BenchmarkError("benchmark task root contains no tasks")
@@ -114,6 +115,8 @@ def load_task(task_id: str, *, tasks_root: Path = _TASKS_ROOT) -> BenchmarkTask:
         "description",
         "prompt",
         "fixture",
+        "scaffold",
+        "adopt",
         "hidden_tests",
         "agent_timeout_seconds",
         "evaluation_timeout_seconds",
@@ -131,6 +134,12 @@ def load_task(task_id: str, *, tasks_root: Path = _TASKS_ROOT) -> BenchmarkTask:
         raise BenchmarkError(
             f"benchmark task {task_id!r} has an unsupported version or identity"
         )
+    scaffold = raw["scaffold"]
+    adopt = raw["adopt"]
+    if scaffold not in ("minimal", "full") or adopt not in ("", "tools", "jobs"):
+        raise BenchmarkError("unsupported benchmark scaffold or adoption stage")
+    if adopt and scaffold != "minimal":
+        raise BenchmarkError("adoption requires a minimal scaffold")
     title = _required_string(raw["title"], label="title")
     description = _required_string(raw["description"], label="description")
     prompt_relative = _required_string(raw["prompt"], label="prompt")
@@ -140,10 +149,8 @@ def load_task(task_id: str, *, tasks_root: Path = _TASKS_ROOT) -> BenchmarkTask:
         raise BenchmarkError("benchmark task hidden_tests must be a non-empty list")
     hidden_values = cast(list[object], hidden_raw)
     hidden_tests = tuple(
-        _task_path(
-            root,
-            _required_string(value, label="hidden test"),
-            label="hidden test",
+        _input_path(
+            root, _required_string(value, label="hidden test"), label="hidden test"
         )
         for value in hidden_values
     )
@@ -164,7 +171,7 @@ def load_task(task_id: str, *, tasks_root: Path = _TASKS_ROOT) -> BenchmarkTask:
     return BenchmarkTask(
         id=task_id,
         digest=_task_digest(
-            root,
+            tasks_root.resolve(),
             (
                 definition_path,
                 prompt_path,
@@ -176,6 +183,8 @@ def load_task(task_id: str, *, tasks_root: Path = _TASKS_ROOT) -> BenchmarkTask:
         description=description,
         prompt=prompt,
         prompt_path=prompt_path,
+        scaffold=scaffold,
+        adopt=adopt,
         fixture_files=fixture_files,
         hidden_tests=hidden_tests,
         agent_timeout_seconds=_positive_seconds(
@@ -209,7 +218,7 @@ def prepare_workspace(
     )
     moved = False
     try:
-        files = app_files("tenchi_benchmark", full=True)
+        files = app_files("tenchi_benchmark", full=task.scaffold == "full")
         files["pyproject.toml"] = _local_project(files["pyproject.toml"], source_root)
         files["TASK.md"] = task.prompt
         for relative, content in files.items():
@@ -332,7 +341,7 @@ def evaluate_workspace(
     *,
     agent: AgentResult | None = None,
 ) -> BenchmarkResult:
-    """Inject hidden tests and return a payload-safe evaluation result."""
+    """Verify the submission, then run the withheld tests independently."""
     if state.task != task.id:
         raise BenchmarkError(
             f"benchmark state belongs to {state.task!r}, not {task.id!r}"
@@ -365,21 +374,21 @@ def evaluate_workspace(
         cwd=workspace,
         timeout_seconds=task.evaluation_timeout_seconds,
     )
-    hidden_root = _install_hidden_tests(task, workspace)
-    hidden = _evaluate_command(
-        "hidden_acceptance",
-        _pytest_command(
-            str(hidden_root.relative_to(workspace)),
-            confcutdir=hidden_root,
-        ),
-        cwd=workspace,
-        timeout_seconds=task.evaluation_timeout_seconds,
-    )
+    # Record verification before acceptance tests can change project state.
     verify = _evaluate_verify(
         workspace,
         baseline_commit=state.baseline_commit,
         timeout_seconds=task.evaluation_timeout_seconds,
     )
+    with _hidden_tests(task, workspace) as hidden_root:
+        hidden = _evaluate_command(
+            "hidden_acceptance",
+            _pytest_command(
+                str(hidden_root), workspace=workspace, confcutdir=hidden_root
+            ),
+            cwd=workspace,
+            timeout_seconds=task.evaluation_timeout_seconds,
+        )
     steps = (integrity, agent_tests, hidden, verify)
     agent_ok = effective_agent.status in {"passed", "external"}
     ok = agent_ok and all(step.ok for step in steps)
@@ -459,6 +468,23 @@ def write_payload(
         raise
 
 
+def _adopted_policy(workspace: Path, stage: str) -> bool:
+    """Only the requested additional true stage may differ from the starter."""
+    path = workspace / "tenchi.toml"
+    if path.is_symlink() or not path.is_file():
+        return False
+    expected = tomllib.loads(app_files("tenchi_benchmark")["tenchi.toml"])
+    expected["verify"][stage] = True
+    try:
+        current = tomllib.loads(path.read_text(encoding="utf-8"))
+        # Preserve the distinction between TOML integers and booleans.
+        return json.dumps(current, sort_keys=True) == json.dumps(
+            expected, sort_keys=True
+        )
+    except (OSError, TypeError, ValueError, RecursionError):
+        return False
+
+
 def _task_integrity(
     task: BenchmarkTask,
     workspace: Path,
@@ -469,8 +495,12 @@ def _task_integrity(
         current = (workspace / "TASK.md").read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         current = None
-    protected_unchanged = not set(_PROTECTED_PATHS).intersection(changed_paths)
-    ok = current == task.prompt and protected_unchanged
+    changed = set(_PROTECTED_PATHS).intersection(changed_paths)
+    policy_ok = True
+    if task.adopt:
+        changed.discard("tenchi.toml")
+        policy_ok = _adopted_policy(workspace, task.adopt)
+    ok = current == task.prompt and not changed and policy_ok
     return StepResult(
         name="task_integrity",
         status="passed" if ok else "failed",
@@ -513,7 +543,7 @@ def _evaluate_agent_tests(
             code="BENCHMARK_AGENT_TEST_LIMIT_EXCEEDED",
         )
     process = _run_process(
-        _pytest_command(*test_paths),
+        _pytest_command(*test_paths, workspace=cwd),
         cwd=cwd,
         timeout_seconds=timeout_seconds,
         capture_stdout=False,
@@ -537,30 +567,25 @@ def _evaluate_agent_tests(
     )
 
 
-def _install_hidden_tests(task: BenchmarkTask, workspace: Path) -> Path:
+@contextmanager
+def _hidden_tests(task: BenchmarkTask, workspace: Path) -> Generator[Path, None, None]:
+    """Keep evaluator files outside the submitted tree across repeated checks."""
     tests_root = workspace / "tests"
     if not tests_root.is_dir() or tests_root.is_symlink():
         raise BenchmarkError("benchmark tests directory is missing or unsafe")
-    contents: list[str] = []
-    for source in task.hidden_tests:
-        try:
-            contents.append(source.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError) as exc:
-            raise BenchmarkError(f"could not read hidden test {source.name!r}") from exc
-    target_root = Path(
-        tempfile.mkdtemp(
-            prefix=f"tenchi_benchmark_hidden_{task.id}_",
-            dir=tests_root,
-        )
-    )
-    try:
-        for index, content in enumerate(contents):
-            destination = target_root / f"test_{target_root.name}_{index}.py"
-            destination.write_text(content, encoding="utf-8")
-    except OSError as exc:
-        shutil.rmtree(target_root, ignore_errors=True)
-        raise BenchmarkError("could not install hidden benchmark tests") from exc
-    return target_root
+    with tempfile.TemporaryDirectory(prefix="tenchi_benchmark_hidden_") as directory:
+        target_root = Path(directory).resolve()
+        for index, source in enumerate(task.hidden_tests):
+            try:
+                destination = target_root / f"test_{task.id}_{index}.py"
+                destination.write_text(
+                    source.read_text(encoding="utf-8"), encoding="utf-8"
+                )
+            except (OSError, UnicodeError) as exc:
+                raise BenchmarkError(
+                    f"could not install hidden test {source.name!r}"
+                ) from exc
+        yield target_root
 
 
 def _evaluate_verify(
@@ -572,6 +597,7 @@ def _evaluate_verify(
     process = _run_process(
         (
             _EVALUATOR_PYTHON,
+            "-P",
             "-m",
             "tenchi.cli",
             "verify",
@@ -801,14 +827,10 @@ def _source_result(
         workspace,
         "ls-files",
         "--others",
-        "--exclude-standard",
+        "--exclude-per-directory=.gitignore",
         "-z",
     )
-    paths = tuple(
-        path
-        for path in sorted(set((*tracked, *untracked)))
-        if not path.startswith(_HIDDEN_TEST_PREFIXES)
-    )
+    paths = tuple(sorted(set((*tracked, *untracked))))
     return (
         SourceResult(
             baseline_commit=baseline_commit,
@@ -954,18 +976,27 @@ def _evaluator_environment(
     else:
         environment.pop("VIRTUAL_ENV", None)
     if disable_pytest_plugins:
+        environment.pop("PYTEST_ADDOPTS", None)
+        environment.pop("PYTEST_PLUGINS", None)
         environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     return environment
 
 
-def _pytest_command(*targets: str, confcutdir: Path | None = None) -> tuple[str, ...]:
+def _pytest_command(
+    *targets: str, workspace: Path, confcutdir: Path | None = None
+) -> tuple[str, ...]:
     command = [
         _EVALUATOR_PYTHON,
+        "-P",
         "-m",
         "pytest",
         "-c",
         str(_PYTEST_CONFIG),
         "--rootdir=.",
+        # Make the generated app importable only after loading pytest. Relative
+        # pythonpath values resolve against the harness-owned configuration.
+        "-o",
+        f"pythonpath={shlex.quote(str(workspace.resolve()))}",
         "-p",
         "pytest_asyncio.plugin",
         "--capture=no",
@@ -991,6 +1022,16 @@ def _local_project(source: str, tenchi_root: Path) -> str:
     return rendered
 
 
+def _input_path(root: Path, relative: str, *, label: str) -> Path:
+    """Resolve an input within this task or the shared corpus directory."""
+    if not relative.startswith("_shared/"):
+        return _task_path(root, relative, label=label)
+    shared = root.parent / "_shared"
+    if shared.is_symlink():
+        raise BenchmarkError("shared benchmark inputs cannot be symlinked")
+    return _task_path(shared, relative.removeprefix("_shared/"), label=label)
+
+
 def _load_fixture_files(
     task_root: Path,
     value: object,
@@ -1003,11 +1044,14 @@ def _load_fixture_files(
     declared_root = Path(relative)
     if declared_root.is_absolute():
         raise BenchmarkError("benchmark fixture must be a relative directory or empty")
-    unresolved_root = task_root / relative
-    if unresolved_root.is_symlink():
+    base = task_root.parent if relative.startswith("_shared/") else task_root
+    if (base / relative).is_symlink():
         raise BenchmarkError("benchmark fixture must be a safe directory")
-    fixture_root = _task_path(task_root, relative, label="fixture")
-    if fixture_root == task_root or not fixture_root.is_dir():
+    fixture_root = _input_path(task_root, relative, label="fixture")
+    if (
+        fixture_root in (task_root, task_root.parent / "_shared")
+        or not fixture_root.is_dir()
+    ):
         raise BenchmarkError("benchmark fixture must be a safe directory")
     fixtures: list[BenchmarkFixtureFile] = []
     normalized_destinations: set[str] = set()

@@ -247,7 +247,8 @@ the current run, and rejects a removed or weakened policy.
 
 ## Create the baseline and validate the app
 
-Before running verification, make expected local artifacts invisible to Git.
+Before verification, add expected local artifacts to the project’s `.gitignore`.
+Machine-local Git excludes do not count. Keep symlink targets within the app.
 Tenchi's source digest deliberately includes every nonignored untracked path,
 so a cache or development database created during a check otherwise invalidates
 the [receipt](/change-plans#verification-terms). Keep source, snapshots,

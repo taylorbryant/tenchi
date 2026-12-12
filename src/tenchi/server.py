@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -30,8 +29,7 @@ from types import MappingProxyType
 from typing import Any, Literal, Never, cast, overload
 from uuid import uuid4
 
-from jsonschema.protocols import Validator
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from starlette import responses as _starlette_responses
 from starlette import routing as _starlette_routing
 from starlette import types as _starlette_types
@@ -49,18 +47,27 @@ from ._media_types import (
     is_json_media_type,
     is_text_media_type,
     media_type_matches,
-    media_type_parts,
     text_charset,
 )
-from ._response_validation import response_schema_validator, validate_response_aliases
+from ._request_numbers import NonFiniteInput, check_finite, check_json_numbers
+from ._response_validation import response_schema_validator
+from ._server_bindings import (
+    BoundRoute,
+    bind_response,
+    contract_adapter,
+    header_field_names,
+    response_header_name_sets,
+    sequence_query_fields,
+)
+from ._server_responses import (
+    presented_response,
+    response_from_payload,
+    validated_payload,
+    validated_response_headers,
+)
 from .contracts import (
     Contract,
-    _object_schema,  # pyright: ignore[reportPrivateUsage]
-    _query_parameter_is_sequence,  # pyright: ignore[reportPrivateUsage]
     _render_response_header_value,  # pyright: ignore[reportPrivateUsage]
-    _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
-    _response_header_fields,  # pyright: ignore[reportPrivateUsage]
-    _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
 )
 from .errors import (
     ERROR_SOURCE_HEADER,
@@ -75,11 +82,6 @@ from .execution import (
     _notify_use_case_observers,  # pyright: ignore[reportPrivateUsage]
     _UseCaseCall,  # pyright: ignore[reportPrivateUsage]
     open_context,
-)
-from .responses import (
-    PresentedResponse,
-    ResponseDef,
-    _is_unset,  # pyright: ignore[reportPrivateUsage]
 )
 from .routes import (
     Route,
@@ -245,36 +247,6 @@ class _LifespanState:
         self.value: Any = _UNSET
 
 
-@dataclass(frozen=True, slots=True)
-class _BoundRoute:
-    route: Route
-    params_adapter: TypeAdapter[Any] | None
-    query_adapter: TypeAdapter[Any] | None
-    headers_adapter: TypeAdapter[Any] | None
-    request_adapter: TypeAdapter[Any] | None
-    response_adapter: TypeAdapter[Any] | None
-    response_validator: Validator | None
-    response_headers_adapter: TypeAdapter[Any] | None
-    response_header_names: frozenset[str]
-    required_response_headers: frozenset[str]
-    query_sequence_fields: frozenset[str]
-    header_fields: tuple[str, ...]
-    body_limit: int | None
-    lifecycle_headers: tuple[tuple[str, str], ...]
-    responses: tuple[_BoundResponse, ...]
-    webhook: Webhook | None
-
-
-@dataclass(frozen=True, slots=True)
-class _BoundResponse:
-    definition: ResponseDef[Any, Any]
-    response_adapter: TypeAdapter[Any] | None
-    response_validator: Validator | None
-    response_headers_adapter: TypeAdapter[Any] | None
-    response_header_names: frozenset[str]
-    required_response_headers: frozenset[str]
-
-
 @overload
 def create_app(
     *,
@@ -412,24 +384,24 @@ def create_app(
     _validate_route_identities(routes, label="create_app")
 
     for item in routes:
-        params_adapter = _contract_adapter(item.contract, "params")
-        query_adapter = _contract_adapter(item.contract, "query")
-        headers_adapter = _contract_adapter(item.contract, "headers")
-        request_adapter = _contract_adapter(item.contract, "request")
+        params_adapter = contract_adapter(item.contract, "params")
+        query_adapter = contract_adapter(item.contract, "query")
+        headers_adapter = contract_adapter(item.contract, "headers")
+        request_adapter = contract_adapter(item.contract, "request")
         response_adapter = (
             None
             if item.contract.responses
-            else _contract_adapter(item.contract, "response")
+            else contract_adapter(item.contract, "response")
         )
         response_headers_adapter = (
             None
             if item.contract.responses
-            else _contract_adapter(item.contract, "response_headers")
+            else contract_adapter(item.contract, "response_headers")
         )
-        response_header_names, required_response_headers = _response_header_name_sets(
+        response_header_names, required_response_headers = response_header_name_sets(
             item.contract, response_headers_adapter
         )
-        bound = _BoundRoute(
+        bound = BoundRoute(
             route=item,
             params_adapter=params_adapter,
             query_adapter=query_adapter,
@@ -446,8 +418,8 @@ def create_app(
             response_headers_adapter=response_headers_adapter,
             response_header_names=response_header_names,
             required_response_headers=required_response_headers,
-            query_sequence_fields=_sequence_query_fields(query_adapter),
-            header_fields=_header_field_names(headers_adapter),
+            query_sequence_fields=sequence_query_fields(query_adapter),
+            header_fields=header_field_names(headers_adapter),
             body_limit=(
                 item.contract.max_request_bytes
                 if item.contract.max_request_bytes is not None
@@ -455,7 +427,7 @@ def create_app(
             ),
             lifecycle_headers=_lifecycle_headers(item.contract),
             responses=tuple(
-                _bind_response(item.contract, definition)
+                bind_response(item.contract, definition)
                 for definition in item.contract.responses
             ),
             webhook=webhook_bindings.get(id(item)),
@@ -610,148 +582,6 @@ def _require_call_shape(
         raise ConfigurationError(f"{label} must {expectation}: {exc}") from exc
 
 
-def _contract_adapter(
-    contract: Contract[Any, Any], slot: str
-) -> TypeAdapter[Any] | None:
-    annotation = getattr(contract, slot)
-    return _annotation_adapter(
-        contract,
-        annotation,
-        slot=slot,
-        label=f"route {contract.name!r}",
-    )
-
-
-def _annotation_adapter(
-    contract: Contract[Any, Any],
-    annotation: Any,
-    *,
-    slot: str,
-    label: str,
-) -> TypeAdapter[Any] | None:
-    if annotation is None:
-        return None
-    type_name = getattr(annotation, "__name__", repr(annotation))
-    try:
-        adapter = TypeAdapter(annotation)
-        if not adapter.pydantic_complete:
-            adapter.rebuild(raise_errors=True)
-        if not adapter.pydantic_complete:
-            raise TypeError("adapter remains incomplete after rebuilding")
-    except Exception as exc:
-        raise ConfigurationError(
-            f"create_app: {label} has a {slot} type {type_name} "
-            f"Pydantic cannot validate: {exc}"
-        ) from exc
-    if slot == "response":
-        validate_response_aliases(adapter, label=label)
-    if slot in {"params", "query", "headers", "response_headers"}:
-        mode = "serialization" if slot == "response_headers" else "validation"
-        try:
-            schema = adapter.json_schema(mode=mode, by_alias=True)
-            validation_schema = (
-                adapter.json_schema(mode="validation", by_alias=True)
-                if slot == "response_headers"
-                else None
-            )
-            serialization_schema = (
-                adapter.json_schema(mode="serialization", by_alias=True)
-                if slot in {"params", "query", "headers"}
-                else None
-            )
-        except Exception as exc:
-            raise ConfigurationError(
-                f"create_app: {label} has a {slot} type "
-                f"{type_name} Pydantic cannot describe: {exc}"
-            ) from exc
-        if slot == "response_headers":
-            _response_header_fields(
-                schema,
-                label=(f"create_app: {label} response_headers type {type_name}"),
-                validation_schema=validation_schema,
-            )
-        elif slot in {"params", "query", "headers"}:
-            _request_parameter_fields(
-                schema,
-                location={
-                    "params": "path",
-                    "query": "query",
-                    "headers": "header",
-                }[slot],
-                label=f"create_app: {label} {slot} type {type_name}",
-                serialization_schema=serialization_schema,
-            )
-            if slot == "headers" and contract.idempotency_key:
-                assert serialization_schema is not None
-                _validate_idempotency_key_header(
-                    schema,
-                    label=f"create_app: {label} headers type {type_name}",
-                    serialization_schema=serialization_schema,
-                )
-        elif _object_schema(schema) is None:
-            raise ConfigurationError(
-                f"create_app: {label} has a {slot} type "
-                f"{type_name} that must describe object-shaped input"
-            )
-    return adapter
-
-
-def _bind_response(
-    contract: Contract[Any, Any], definition: ResponseDef[Any, Any]
-) -> _BoundResponse:
-    label = f"route {contract.name!r} response status {definition.status}"
-    response_adapter = _annotation_adapter(
-        contract,
-        definition.body,
-        slot="response",
-        label=label,
-    )
-    response_headers_adapter = _annotation_adapter(
-        contract,
-        definition.headers,
-        slot="response_headers",
-        label=label,
-    )
-    names, required = _response_header_name_sets(
-        contract,
-        response_headers_adapter,
-        label=label,
-    )
-    return _BoundResponse(
-        definition=definition,
-        response_adapter=response_adapter,
-        response_validator=(
-            response_schema_validator(response_adapter, label=label)
-            if definition.media_type is not None
-            and is_json_media_type(definition.media_type)
-            and not definition.passthrough
-            else None
-        ),
-        response_headers_adapter=response_headers_adapter,
-        response_header_names=names,
-        required_response_headers=required,
-    )
-
-
-def _response_header_name_sets(
-    contract: Contract[Any, Any],
-    adapter: TypeAdapter[Any] | None,
-    *,
-    label: str | None = None,
-) -> tuple[frozenset[str], frozenset[str]]:
-    if adapter is None:
-        return frozenset(), frozenset()
-    fields = _response_header_fields(
-        adapter.json_schema(mode="serialization", by_alias=True),
-        label=f"create_app: {label or f'route {contract.name!r}'} response_headers",
-    )
-    names = frozenset(wire_name.casefold() for _, wire_name, _, _ in fields)
-    required = frozenset(
-        wire_name.casefold() for _, wire_name, _, is_required in fields if is_required
-    )
-    return names, required
-
-
 def _starlette_lifespan(
     lifespan: Lifespan, state: _LifespanState
 ) -> Callable[[Starlette], AbstractAsyncContextManager[None]]:
@@ -887,252 +717,6 @@ def _query_dict(
     return raw
 
 
-def _sequence_query_fields(adapter: TypeAdapter[Any] | None) -> frozenset[str]:
-    """Wire names of query fields whose schemas expect repeated values."""
-    if adapter is None:
-        return frozenset()
-    schema = adapter.json_schema(mode="validation", by_alias=True)
-    return frozenset(
-        name
-        for name, field_schema in _request_parameter_fields(
-            schema,
-            location="query",
-            label="query input",
-        )
-        if _query_parameter_is_sequence(schema, field_schema, seen_refs=set())
-    )
-
-
-def _header_field_names(adapter: TypeAdapter[Any] | None) -> tuple[str, ...]:
-    if adapter is None:
-        return ()
-    schema = _object_schema(adapter.json_schema(mode="validation", by_alias=True))
-    if schema is None:
-        return ()  # The adapter was already checked during composition.
-    properties = schema.get("properties", {})
-    if not isinstance(properties, Mapping):
-        return ()
-    return tuple(cast(Mapping[str, Any], properties))
-
-
-def _validated_payload(
-    adapter: TypeAdapter[Any] | None,
-    value: Any,
-    *,
-    media_type: str | None,
-    schema_validator: Validator | None,
-) -> tuple[Any, bytes | str | None]:
-    if adapter is None:
-        return None, None
-    validated = adapter.validate_python(value)
-    assert media_type is not None
-    if is_json_media_type(media_type):
-        payload = adapter.dump_json(validated, by_alias=True, warnings="error")
-        assert schema_validator is not None
-        schema_validator.validate(json.loads(payload))
-        # Existing Pydantic instances may be trusted by validate_python().
-        # Re-read the bytes through the same boundary as the typed client,
-        # checking custom validators as well as the published JSON Schema.
-        adapter.validate_json(payload)
-        return validated, payload
-    if isinstance(validated, str) and is_text_media_type(media_type):
-        return validated, validated.encode(text_charset(media_type))
-    if isinstance(validated, bytes | str):
-        return validated, validated
-    raise ValueError(
-        f"non-JSON response media type {media_type!r} requires str or bytes, "
-        f"got {type(validated).__name__}"
-    )
-
-
-def _validate_passthrough_header_values(response: Response, *, label: str) -> None:
-    """Apply Tenchi's response-header safety rules to every raw header."""
-    for raw_name, raw_value in response.raw_headers:
-        _render_response_header_value(
-            raw_name.decode("latin-1"),
-            raw_value.decode("latin-1"),
-            label=label,
-        )
-
-
-def _validated_response_headers(
-    adapter: TypeAdapter[Any] | None,
-    names: frozenset[str],
-    required: frozenset[str],
-    value: Any,
-    *,
-    label: str,
-) -> dict[str, str]:
-    if adapter is None:
-        return {}
-    validated = adapter.validate_python(value)
-    dumped = adapter.dump_python(
-        validated,
-        mode="json",
-        by_alias=True,
-        exclude_none=True,
-    )
-    if not isinstance(dumped, Mapping):
-        raise ValueError("response headers must serialize to a mapping")
-    rendered: dict[str, str] = {}
-    for raw_name, raw_value in cast(Mapping[object, object], dumped).items():
-        if not isinstance(raw_name, str):
-            raise ValueError("response header names must be strings")
-        name = raw_name.replace("_", "-")
-        if name.casefold() not in names:
-            raise ValueError(
-                f"response header {name!r} was not declared by the response header type"
-            )
-        rendered[name] = _render_response_header_value(
-            name,
-            raw_value,
-            label=label,
-        )
-    missing = required - {name.casefold() for name in rendered}
-    if missing:
-        raise ValueError(f"required response headers were omitted: {sorted(missing)}")
-    return rendered
-
-
-def _response_from_payload(
-    payload: bytes | str | None,
-    *,
-    status: int,
-    media_type: str | None,
-    headers: Mapping[str, str],
-) -> Response:
-    if payload is None:
-        return Response(status_code=status, headers=headers)
-    return Response(
-        payload,
-        status_code=status,
-        media_type=media_type,
-        headers=headers,
-    )
-
-
-def _presented_response(
-    bound: _BoundRoute,
-    presented: object,
-    *,
-    request_id: str,
-) -> Response:
-    contract = bound.route.contract
-    if not isinstance(presented, PresentedResponse):
-        raise ValueError(
-            f"presenter returned {type(presented).__name__}, not PresentedResponse"
-        )
-    selected = next(
-        (
-            outcome
-            for outcome in bound.responses
-            if outcome.definition is presented.definition
-        ),
-        None,
-    )
-    if selected is None:
-        raise ValueError(
-            "presenter selected a ResponseDef that is not declared by the contract"
-        )
-    definition = selected.definition
-    if definition.passthrough:
-        if (
-            presented.response is None
-            or not _is_unset(presented.body)
-            or not _is_unset(presented.headers)
-        ):
-            raise ValueError("malformed passthrough PresentedResponse")
-        response = presented.response
-        if ERROR_SOURCE_HEADER in response.headers:
-            del response.headers[ERROR_SOURCE_HEADER]
-        if REQUEST_ID_HEADER in response.headers:
-            del response.headers[REQUEST_ID_HEADER]
-        if response.status_code != definition.status:
-            raise ValueError(
-                f"passthrough response status {response.status_code} does not match "
-                f"declared status {definition.status}"
-            )
-        label = f"route {contract.name!r} response status {definition.status}"
-        _validate_passthrough_header_values(response, label=label)
-        if definition.body is None and getattr(response, "body", _UNSET) != b"":
-            raise ValueError(
-                "passthrough response cannot prove an empty body for a definition "
-                "that declares no response body"
-            )
-        if definition.body is not None:
-            actual = response.headers.get("content-type")
-            assert definition.media_type is not None
-            expected_essence, expected_parameters = media_type_parts(
-                definition.media_type
-            )
-            actual_essence, actual_parameters = (
-                media_type_parts(actual) if actual else ("", {})
-            )
-            parameter_mismatch = any(
-                actual_parameters.get(name) != value
-                for name, value in expected_parameters.items()
-            )
-            if actual_essence != expected_essence or parameter_mismatch:
-                raise ValueError(
-                    f"passthrough response content type {actual!r} does not match "
-                    f"declared media type {definition.media_type!r}"
-                )
-        header_input: dict[str, str] | None = None
-        if selected.response_headers_adapter is not None:
-            header_input = {
-                raw_name: value
-                for raw_name, wire_name, _, _ in _response_header_fields(
-                    selected.response_headers_adapter.json_schema(
-                        mode="serialization", by_alias=True
-                    ),
-                    label=label,
-                )
-                if (value := response.headers.get(wire_name)) is not None
-            }
-            selected.response_headers_adapter.validate_python(header_input)
-        unmanaged = {"content-length", "content-type", "set-cookie"}
-        undeclared = {
-            name.casefold()
-            for name in response.headers
-            if name.casefold() not in selected.response_header_names | unmanaged
-        }
-        if undeclared:
-            raise ValueError(
-                f"passthrough response emitted undeclared headers: {sorted(undeclared)}"
-            )
-        response.headers[REQUEST_ID_HEADER] = request_id
-        return response
-
-    if presented.response is not None:
-        raise ValueError("ordinary PresentedResponse cannot carry response=")
-    if (definition.body is None) != _is_unset(presented.body):
-        raise ValueError("presented body does not match the selected declaration")
-    if (definition.headers is None) != _is_unset(presented.headers):
-        raise ValueError("presented headers do not match the selected declaration")
-    _, payload = _validated_payload(
-        selected.response_adapter,
-        None if _is_unset(presented.body) else presented.body,
-        media_type=definition.media_type,
-        schema_validator=selected.response_validator,
-    )
-    response_headers = {REQUEST_ID_HEADER: request_id}
-    response_headers.update(
-        _validated_response_headers(
-            selected.response_headers_adapter,
-            selected.response_header_names,
-            selected.required_response_headers,
-            None if _is_unset(presented.headers) else presented.headers,
-            label=f"route {contract.name!r} response status {definition.status}",
-        )
-    )
-    return _response_from_payload(
-        payload,
-        status=definition.status,
-        media_type=definition.media_type,
-        headers=response_headers,
-    )
-
-
 async def _notify_observers(
     observers: tuple[OutcomeObserver, ...], outcome: RequestOutcome
 ) -> None:
@@ -1151,7 +735,7 @@ async def _notify_observers(
 
 
 def _make_endpoint(
-    bound: _BoundRoute,
+    bound: BoundRoute,
     context_factory: ContextFactory,
     takes_state: bool,
     state: _LifespanState,
@@ -1276,6 +860,7 @@ def _make_endpoint(
                         )
                     body = await _read_body(request, bound.body_limit)
                 if is_json_media_type(contract.request_media_type):
+                    check_json_numbers(body)
                     kwargs["request"] = bound.request_adapter.validate_json(body)
                 elif is_text_media_type(contract.request_media_type):
                     assert actual_media_type is not None
@@ -1294,6 +879,15 @@ def _make_endpoint(
                     kwargs["request"] = bound.request_adapter.validate_python(text)
                 else:
                     kwargs["request"] = bound.request_adapter.validate_python(body)
+            for slot, value in kwargs.items():
+                if slot != "context":
+                    check_finite(value)
+        except NonFiniteInput as exc:
+            return _framework_error_response(
+                tenchi_errors.validation_error,
+                details=[{"type": "finite_number", "msg": str(exc)}],
+                request_id=request_id,
+            )
         except ValidationError as exc:
             # include_context=False: a custom validator's ctx holds the
             # live exception object, which is not JSON-serializable.
@@ -1336,7 +930,7 @@ def _make_endpoint(
             except Exception as exc:
                 _raise_response_contract_violation(contract, request_id, exc)
             try:
-                return _presented_response(
+                return presented_response(
                     bound,
                     presented,
                     request_id=request_id,
@@ -1345,7 +939,7 @@ def _make_endpoint(
                 _raise_response_contract_violation(contract, request_id, exc)
 
         try:
-            validated, payload = _validated_payload(
+            validated, payload = validated_payload(
                 bound.response_adapter,
                 result,
                 media_type=contract.response_media_type,
@@ -1365,7 +959,7 @@ def _make_endpoint(
                 _raise_response_contract_violation(contract, request_id, exc)
             try:
                 response_headers.update(
-                    _validated_response_headers(
+                    validated_response_headers(
                         bound.response_headers_adapter,
                         bound.response_header_names,
                         bound.required_response_headers,
@@ -1376,7 +970,7 @@ def _make_endpoint(
             except Exception as exc:
                 _raise_response_contract_violation(contract, request_id, exc)
         try:
-            return _response_from_payload(
+            return response_from_payload(
                 payload,
                 status=contract.status,
                 media_type=contract.response_media_type,

@@ -64,9 +64,11 @@ class Outbox(Protocol):
     async def enqueue(self, *, job: str, payload_json: bytes) -> None: ...
 ```
 
-If a custom serializer emits a different wire shape, `job_message()` raises
-`JobBindingError` before enqueueing it. Keep custom serialization aligned with
-the JSON Schema generated from the request annotation.
+The consumer must recover the original validated value with the same Python
+types. `job_message()` raises `JobBindingError` for a different wire shape or
+a lossy transformation. For example, a serializer that rounds a number or
+masks a `SecretStr` can still produce valid JSON while losing the input.
+Use a durable identifier to look up sensitive data in the worker.
 
 Payload `format` keywords are annotations; Pydantic enforces typed format
 constraints. Optional jsonschema format packages do not change which messages

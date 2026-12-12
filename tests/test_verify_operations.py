@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from tenchi import _verify_operations
-from tenchi._app_map import (
+from tenchi._app_map_models import (
     AppMapEdge,
     AppMapNode,
     AppMapResult,

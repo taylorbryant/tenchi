@@ -84,8 +84,8 @@ class _Comparator:
             if before_value != after_value:
                 self.changes.add("unknown", location, "schema shape changed")
             return
-        before = _object(cast(object, before_value))
-        after = _object(cast(object, after_value))
+        before = as_object(cast(object, before_value))
+        after = as_object(cast(object, after_value))
 
         before_ref = before.get("$ref")
         after_ref = after.get("$ref")
@@ -96,7 +96,7 @@ class _Comparator:
             # safe nested change into an unknown change at the wrapper.
             siblings = (set(before) | set(after)) - {"$ref", "$defs"}
             if any(
-                _field_changed(before, after, key)
+                field_changed(before, after, key)
                 or _expanded_value(self.baseline, before.get(key))
                 != _expanded_value(self.current, after.get(key))
                 for key in siblings
@@ -108,7 +108,7 @@ class _Comparator:
                 before_ref, after_ref, location=location, visited=visited
             )
             return
-        if any(_field_changed(before, after, key) for key in _SCHEMA_METADATA):
+        if any(field_changed(before, after, key) for key in _SCHEMA_METADATA):
             self.changes.add("metadata", location, "schema metadata changed")
         self._compare_type(before, after, location=location)
         self._compare_enum(before, after, location=location)
@@ -128,14 +128,14 @@ class _Comparator:
         self._compare_additional_properties(
             before, after, location=location, visited=visited
         )
-        if _field_changed(before, after, "default"):
+        if field_changed(before, after, "default"):
             severity: ChangeSeverity = (
                 "breaking" if self.direction == "input" else "unknown"
             )
             self.changes.add(severity, location, "default value changed")
         unknown = (set(before) | set(after)) - _SCHEMA_KNOWN
         if any(
-            _field_changed(before, after, key)
+            field_changed(before, after, key)
             or _expanded_value(self.baseline, before.get(key))
             != _expanded_value(self.current, after.get(key))
             for key in unknown
@@ -171,7 +171,7 @@ class _Comparator:
     def _compare_type(
         self, before: JsonObject, after: JsonObject, *, location: str
     ) -> None:
-        if not _field_changed(before, after, "type"):
+        if not field_changed(before, after, "type"):
             return
         before_types = _string_set(before.get("type")) if "type" in before else None
         after_types = _string_set(after.get("type")) if "type" in after else None
@@ -189,7 +189,7 @@ class _Comparator:
     def _compare_enum(
         self, before: JsonObject, after: JsonObject, *, location: str
     ) -> None:
-        if not _field_changed(before, after, "enum"):
+        if not field_changed(before, after, "enum"):
             return
         before_enum = _canonical_set(before.get("enum")) if "enum" in before else None
         after_enum = _canonical_set(after.get("enum")) if "enum" in after else None
@@ -207,7 +207,7 @@ class _Comparator:
     def _compare_const(
         self, before: JsonObject, after: JsonObject, *, location: str
     ) -> None:
-        if not _field_changed(before, after, "const"):
+        if not field_changed(before, after, "const"):
             return
         if "const" not in before:
             self._restriction_added(location, "constant value")
@@ -231,7 +231,7 @@ class _Comparator:
             before_expanded = _expanded_variants(self.baseline, before.get(keyword))
             after_expanded = _expanded_variants(self.current, after.get(keyword))
             if before_expanded is None or after_expanded is None:
-                changed = _field_changed(before, after, keyword)
+                changed = field_changed(before, after, keyword)
             else:
                 changed = before_expanded != after_expanded
             if changed:
@@ -276,8 +276,8 @@ class _Comparator:
         ):
             self.changes.add("unknown", location, "property declaration changed")
             return
-        before_properties = _object(cast(object, before_raw))
-        after_properties = _object(cast(object, after_raw))
+        before_properties = as_object(cast(object, before_raw))
+        after_properties = as_object(cast(object, after_raw))
         before_required: set[str] | None = (
             _required_set(before.get("required"))
             if "required" in before
@@ -375,7 +375,7 @@ class _Comparator:
         lower: bool,
         location: str,
     ) -> None:
-        if not _field_changed(before, after, keyword):
+        if not field_changed(before, after, keyword):
             return
         if keyword not in before:
             tightened = True
@@ -398,7 +398,7 @@ class _Comparator:
         self, before: JsonObject, after: JsonObject, *, location: str
     ) -> None:
         for keyword in _OPAQUE_RESTRICTIONS:
-            if not _field_changed(before, after, keyword):
+            if not field_changed(before, after, keyword):
                 continue
             if keyword not in before:
                 self._restriction_added(location, f"{keyword} constraint")
@@ -500,7 +500,7 @@ def _resolve_reference(document: JsonObject, reference: str) -> object | None:
     value: object = document
     for raw_part in reference[2:].split("/"):
         part = raw_part.replace("~1", "/").replace("~0", "~")
-        mapping = _object(value)
+        mapping = as_object(value)
         if part not in mapping:
             return None
         value = mapping[part]
@@ -567,7 +567,7 @@ def _expanded_value(
     visited: frozenset[str] = frozenset(),
 ) -> object:
     if isinstance(value, Mapping):
-        mapping = _object(cast(object, value))
+        mapping = as_object(cast(object, value))
         reference = mapping.get("$ref")
         if isinstance(reference, str):
             siblings = {
@@ -600,14 +600,14 @@ def _expanded_value(
     return value
 
 
-def _object(value: object) -> JsonObject:
+def as_object(value: object) -> JsonObject:
     if not isinstance(value, Mapping):
         return {}
     mapping = cast(Mapping[object, object], value)
     return {key: item for key, item in mapping.items() if isinstance(key, str)}
 
 
-def _field_changed(before: JsonObject, after: JsonObject, key: str) -> bool:
+def field_changed(before: JsonObject, after: JsonObject, key: str) -> bool:
     return (key in before) != (key in after) or before.get(key) != after.get(key)
 
 

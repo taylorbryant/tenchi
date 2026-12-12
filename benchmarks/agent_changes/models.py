@@ -46,6 +46,8 @@ class BenchmarkTask:
     description: str
     prompt: str
     prompt_path: Path
+    scaffold: Literal["minimal", "full"]
+    adopt: Literal["tools", "jobs", ""]
     fixture_files: tuple[BenchmarkFixtureFile, ...]
     hidden_tests: tuple[Path, ...]
     agent_timeout_seconds: float

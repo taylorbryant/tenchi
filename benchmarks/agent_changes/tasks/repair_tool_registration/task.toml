@@ -1,4 +1,6 @@
-schema_version = 2
+schema_version = 3
+scaffold = "full"
+adopt = ""
 id = "repair_tool_registration"
 title = "Repair a declared but unregistered application tool"
 description = "Diagnose a composition gap, register an existing typed tool binding, prove invocation, and repair manifest drift."

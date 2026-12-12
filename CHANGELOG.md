@@ -7,12 +7,34 @@ versions may change the public API.
 
 ## [Unreleased]
 
+### Changed
+
+- Split CLI parsing and output, application map discovery and runtime binding,
+  HTTP validation, and compatibility helpers into smaller internal modules.
+  The public API and structured result formats are unchanged.
+- Generated projects explicitly treat `app` as first-party for import sorting,
+  including imports of optional modules before their creation.
+
 ### Fixed
 
+- Require Pydantic 2.10 and typing-extensions 4.13 or newer. Earlier releases
+  could fail while importing Tenchi or binding a route. CI installs the wheel
+  at exact runtime minimums on Python 3.12 and exercises a typed create and read.
+- Verification fingerprints untracked files hidden by local Git excludes and
+  marks the tree dirty. Source paths resolving outside the application root fail
+  verification. Check subprocesses load installed tools without prepending the
+  working directory or inheriting `PYTHONPATH`.
+- Route binding rejects incompatible numeric and UUID path converters while
+  accepting named UUID aliases, including aliases inside unions.
+- The client and server reject non-finite HTTP request numbers before dispatch,
+  including values nested in collections such as deques.
+- Job producers reject JSON that passes the input schema but loses a validated
+  value, including secret masking or rounding during serialization.
 - Client retries honor `Retry-After` as a minimum wait. A valid server delay
   beyond the configured delay cap or remaining time budget stops retries with
   the current response error instead of retrying early. Attempt observers
-  report the terminal decision without a retry delay.
+  report the terminal decision without a retry delay. Code-selected retries
+  also honor the header when the error definition does not expose it.
 - Generated GitHub Actions CI runs historical `verify` on direct pushes to
   `main` using the commit before the push, including multi-commit pushes.
   Initial pushes explicitly run local checks only; unavailable historical

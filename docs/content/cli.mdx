@@ -275,6 +275,10 @@ step runs even when an earlier one fails. Human output shows a compact status li
 JSON includes stable step names, commands, exit codes, durations, and bounded
 failure output. Use `--timeout` to change the per-step limit.
 
+Each step runs with Python's `-P` option and without inherited `PYTHONPATH`.
+This prevents a same-named file in the working directory from replacing the
+installed tool at startup. Configure application imports in the project.
+
 Every pytest step, including those run by `verify`, clears inherited
 `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and `PYTHONPATH`. Shell options such as
 `--collect-only` cannot silently replace test execution. Project-owned pytest
@@ -318,9 +322,11 @@ files. Tenchi captures it before application-owned checks or imports, rechecks
 it after every such stage, and fails with a `source` error if the tree remains
 changed at a checkpoint. This prevents one receipt from combining checks run
 against different source states. Git environment variables cannot redirect
-capture to another checkout. Ignored runtime files do not affect the digest;
-ignore local caches, databases, and logs that application commands are expected
-to create.
+capture to another checkout. Only repository `.gitignore` rules exclude untracked
+paths. Files hidden by `.git/info/exclude` or an external Git excludes file still
+affect the digest and mark the source dirty. Source links that resolve outside
+the application root fail verification. Add local caches, databases, and logs
+to the project’s `.gitignore` before running commands that create them.
 
 When `--change-plan PATH` is present, the receipt also verifies the plan's
 baseline, generated files, incomplete markers, exact contract and use-case

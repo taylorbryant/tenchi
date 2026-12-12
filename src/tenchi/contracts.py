@@ -66,7 +66,7 @@ _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 _PATH_PARAMETER = re.compile(
-    r"\{([a-zA-Z_][a-zA-Z0-9_]*)(?::[a-zA-Z_][a-zA-Z0-9_]*)?\}"
+    r"\{([a-zA-Z_][a-zA-Z0-9_]*)(?::([a-zA-Z_][a-zA-Z0-9_]*))?\}"
 )
 _HEADER_NAME = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _RESERVED_RESPONSE_HEADERS = frozenset(
@@ -1111,6 +1111,36 @@ def _schema_json_types(
     if isinstance(enum, list) and enum:
         return frozenset(_json_value_type(value) for value in cast(list[object], enum))
     return None
+
+
+def _schema_has_uuid_format(  # pyright: ignore[reportUnusedFunction]
+    root: Mapping[str, Any], schema: Mapping[str, Any]
+) -> bool:
+    """Follow named parameter aliases, including aliases inside unions."""
+    pending = [schema]
+    seen_refs: set[str] = set()
+    while pending:
+        branch = pending.pop()
+        reference = branch.get("$ref")
+        if isinstance(reference, str):
+            if reference.startswith("#/") and reference not in seen_refs:
+                seen_refs.add(reference)
+                target = _local_schema_reference(root, reference)
+                if target is not None:
+                    pending.append(target)
+            continue
+        format_name = branch.get("format")
+        if isinstance(format_name, str) and format_name.startswith("uuid"):
+            return True
+        for key in ("anyOf", "oneOf"):
+            choices = branch.get(key)
+            if isinstance(choices, list):
+                pending.extend(
+                    cast(Mapping[str, Any], choice)
+                    for choice in cast(list[object], choices)
+                    if isinstance(choice, Mapping)
+                )
+    return False
 
 
 def _schema_requires_non_empty_string(

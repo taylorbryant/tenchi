@@ -7,7 +7,7 @@ from typing import Literal, cast
 
 from pydantic import TypeAdapter, ValidationError
 
-from ._app_map import AppMapPayload
+from ._app_map_models import AppMapPayload
 from ._cli_results import (
     AgentOperationErrorPayload,
     CheckPayload,

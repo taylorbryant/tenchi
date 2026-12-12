@@ -302,8 +302,9 @@ nonignored untracked paths below the application root, then rechecks the
 identity after each application-owned stage. If an agent, test, import, or
 concurrent process leaves that tree changed at a verification checkpoint, the
 receipt fails and must be rerun after the edits stop. Git environment variables
-cannot redirect capture to another checkout. Ignored runtime artifacts stay
-outside the identity.
+cannot redirect capture to another checkout. Use the project's `.gitignore`
+for runtime artifacts. Machine-local excludes do not remove untracked files
+from the digest, and source links must stay inside the application root.
 
 When a change plan is supplied, the receipt additionally requires the planned
 files, removed incomplete markers, exact registered contract and use case,

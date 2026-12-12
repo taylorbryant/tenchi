@@ -166,7 +166,8 @@ agent guides.
   `failed`, `skipped`, `not_configured`, or `not_verifiable`.
 - **Source digest.** A SHA-256 hash of the application tree, including
   nonignored untracked files, captured before verification and rechecked after
-  every project-owned stage.
+  every project-owned stage. Only project `.gitignore` rules exclude untracked
+  files. Source links must stay inside the application root.
 - **Plan ID.** The `sha256:…` identity of a change plan, derived from its
   content. Any change to the plan produces a new ID.
 - **Payload-safe outcomes.** Runtime observer outcomes and evaluation reports

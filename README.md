@@ -25,7 +25,8 @@ structure, implement behavior, and review checks and compatibility evidence.
 
 ## Build and run an application
 
-Tenchi requires Python 3.12 or newer. Create a working application with
+Tenchi requires Python 3.12+, Pydantic 2.10+, and typing-extensions 4.13+.
+Create a working application with
 [uv](https://docs.astral.sh/uv/):
 
 ```shell
@@ -72,6 +73,11 @@ Use the pull-request base, previous push, or previous release for the
 historical ref. `verify` needs committed baseline snapshots. A passing result
 records the configured checks and compatibility evidence; reviewers still
 judge whether the behavior and assertions meet the requirement.
+
+Check commands load installed tools without adding the current directory or
+inherited `PYTHONPATH` to Python's search path. Put generated artifacts in
+the project's `.gitignore`. Local Git excludes cannot hide untracked files
+from `verify`, and source links must resolve inside the application root.
 
 The pytest step clears inherited `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and
 `PYTHONPATH`; configure test selection, plugins, and import paths in the project.
@@ -165,7 +171,8 @@ routes = route_group(
 `route()` checks the function signature during application composition. At
 runtime, Tenchi validates input before the use case and validates its result
 before the request scope commits. The same contract can also drive OpenAPI and
-the typed Python client.
+the typed Python client. Both reject non-finite request numbers. Use matching
+parameter types for Starlette's `int`, `float`, and `uuid` path converters.
 
 JSON responses are checked against their published schema and read back through
 Pydantic before committing, including when a use case returns an existing model.
@@ -185,10 +192,13 @@ The core model stays the same as the application grows:
 
 - Add [errors](https://tenchi.io/errors),
   [authentication](https://tenchi.io/authentication), or the
-  [typed client](https://tenchi.io/client) at the API boundary.
+  [typed client](https://tenchi.io/client) at the API boundary. A retryable
+  response's `Retry-After` applies even when the error omits it from its
+  declared headers.
 - Run the same use cases from [workers and scripts](https://tenchi.io/execution),
   [background jobs](https://tenchi.io/jobs), or
-  [operational tasks](https://tenchi.io/tasks).
+  [operational tasks](https://tenchi.io/tasks). Job serialization must
+  preserve the validated request value through a strict JSON round trip.
 - Add [idempotency](https://tenchi.io/idempotency),
   [observability](https://tenchi.io/observability), and
   [deployment checks](https://tenchi.io/production) when preparing to ship.
