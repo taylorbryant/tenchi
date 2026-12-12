@@ -264,6 +264,12 @@ application, OpenAPI document, or typed client is composed.
   validators enforce format constraints, so installing optional format
   packages does not change the boundary. Use `AwareDatetime` when a timestamp
   must include a timezone. See [response validation](/responses).
+- Match converted path parameters to their Python values. Use `int` for
+  `{id:int}`, `float` for `{score:float}`, and `UUID` for `{id:uuid}`.
+  `route()` rejects incompatible field shapes at composition.
+- Request numbers must be finite. The server returns a framework 422 for
+  non-finite numbers in the body, path, query, or headers before calling the
+  use case. Ordinary strings such as `"NaN"` remain valid text.
 - Before sending a typed request, `Client` passes the concrete path, query, and
   header values through their HTTP encoding and the declared validator again,
   including configured httpx defaults, so an inherited parameter cannot

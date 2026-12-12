@@ -93,7 +93,9 @@ declared application error—so add one only when an intermediary may return the
 same transient failure without Tenchi's error envelope.
 
 Tenchi uses exponential backoff with bounded jitter. A `Retry-After` value from
-a selected status or declared error is a minimum wait. If it exceeds
+a selected status or declared error is a minimum wait. The client reads the
+wire header even when the `ErrorDef` omits it from caller-visible headers.
+If the wait exceeds
 `max_delay_seconds` or cannot fit the remaining total timeout, Tenchi stops
 retrying and raises the current response error immediately. It never shortens
 the server's requested wait. Otherwise the wait is the greater of that minimum
@@ -245,6 +247,8 @@ API used against a deployed server. Pass `observers=` and
 
 ## Constraints
 
+- Non-finite request numbers fail locally before encoding, including nested
+  floats that would otherwise be sent as JSON `null`.
 - Path values must match the declared Starlette converter before any request is
   sent. Ordinary `{name}` or `{name:str}` parameters cannot contain `/`; use an
   explicit `{name:path}` converter for a nested path. `.` and `..` segments are

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, cast
 
 import pytest
-from pydantic import BaseModel, PlainSerializer, TypeAdapter, ValidationError
+from pydantic import BaseModel, PlainSerializer, SecretStr, TypeAdapter, ValidationError
 
 from tenchi._schema_compatibility import ChangeSeverity, compare_schema
 from tenchi.compatibility import analyze_job_compatibility
@@ -121,6 +121,25 @@ def test_job_message_rejects_serializers_that_violate_the_manifest_schema() -> N
     assert "private-1" not in str(excinfo.value)
     assert excinfo.value.__cause__ is None
     assert excinfo.value.__context__ is None
+
+
+def test_job_message_rejects_lossy_serializers_even_when_shape_matches() -> None:
+    class Credentials(BaseModel):
+        token: SecretStr
+
+    class Amount(BaseModel):
+        units: Annotated[
+            float, PlainSerializer(lambda value: round(value, 1), return_type=float)
+        ]
+
+    with pytest.raises(JobBindingError, match="preserve") as error:
+        job_message(
+            job("mail.login", request=Credentials, result=None),
+            Credentials(token=SecretStr("private")),
+        )
+    assert "private" not in str(error.value)
+    with pytest.raises(JobBindingError, match="preserve"):
+        job_message(job("billing.add", request=Amount, result=None), Amount(units=2.59))
 
 
 def test_job_manifest_is_canonical_and_contains_only_message_contracts() -> None:

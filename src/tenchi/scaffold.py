@@ -38,6 +38,7 @@ dev = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests", "app"]
 pythonpath = ["."]
 
@@ -46,6 +47,9 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
 
 [tool.pyright]
 include = ["app", "tests"]
@@ -103,6 +107,11 @@ architecture plus every compatibility report against one commit.
 Failed checks include bounded output from the project's validation commands.
 That output is also included in verification reports; review it before sharing
 because Tenchi does not redact what tests or scripts print.
+
+Keep runtime artifacts in the project's `.gitignore`. Verification includes
+untracked files hidden by local Git excludes and rejects source links outside
+the application root. Check steps load installed tools without adding the
+working directory or inherited `PYTHONPATH` to Python's initial import path.
 
 The pytest step clears inherited `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and
 `PYTHONPATH`; configure selection, plugins, and import paths in the project.
@@ -228,6 +237,8 @@ edits.
 Authentication belongs in boundary hooks. Authorization belongs in use cases
 and pure policy functions. Declare every expected `AppError` on its contract or
 route group; undeclared application errors intentionally become framework 500s.
+Use matching types for numeric and UUID path converters. Keep request numbers
+finite. Job serializers must preserve the validated value when read back.
 JSON responses must satisfy their published schema and revalidate from the
 emitted bytes before the request scope commits; response field aliases must be
 readable by the same model. Contract examples are public documentation, so use
@@ -247,6 +258,10 @@ providers and incur cost.
 
 `check` and `verify` clear inherited `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and
 `PYTHONPATH` for pytest. Keep test configuration in the project.
+All check steps load installed tools without prepending the working directory
+or inheriting `PYTHONPATH`. Use the project's `.gitignore` for runtime files.
+Local Git excludes do not remove files from verification. Source symlinks
+must resolve inside the application root.
 
 - Update the contract, use case, route binding, tests, and OpenAPI snapshot
   together when an operation changes.
@@ -1308,7 +1323,8 @@ _MAKE_FEATURE_JOBS = '''\
 """Background-job messages owned by the __FEATURE__ feature.
 
 Declare stable messages with job(name, request=..., result=...). Producers
-serialize them with job_message(); app/server/jobs.py binds consumer use cases.
+serialize them with job_message(). Serialization must preserve the validated
+input value. app/server/jobs.py binds consumer use cases.
 """
 '''
 
