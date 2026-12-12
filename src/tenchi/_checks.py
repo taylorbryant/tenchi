@@ -464,13 +464,14 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
 
 def _execution_command(command: tuple[str, ...]) -> list[str]:
     module = "tenchi.cli" if command[0] == "tenchi" else command[0]
-    return [sys.executable, "-m", module, *command[1:]]
+    return [sys.executable, "-P", "-m", module, *command[1:]]
 
 
 def _child_environment(
     overrides: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     environment = dict(os.environ)
+    environment.pop("PYTHONPATH", None)
     executable_directory = str(Path(sys.executable).parent)
     path_entries = environment.get("PATH", "").split(os.pathsep)
     environment["PATH"] = os.pathsep.join(

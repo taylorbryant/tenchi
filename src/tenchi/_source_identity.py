@@ -80,13 +80,13 @@ def source_identity(
 
     digest = sha256()
     _add_field(digest, b"tenchi-source-tree-v1")
-    for relative_bytes in initial_paths:
+    for record in initial_paths:
         if checkpoint is not None:
             checkpoint()
         _hash_path(
             digest,
             resolved_root,
-            relative_bytes,
+            record[2:],
             checkpoint=checkpoint,
         )
 
@@ -117,6 +117,7 @@ def source_identity(
         head_commit=head_commit,
         tree_digest=f"sha256:{digest.hexdigest()}",
         dirty=bool(initial_status)
+        or any(record.startswith(b"? ") for record in initial_paths)
         or _index_can_hide_worktree_changes(initial_index_state),
     )
 
@@ -128,11 +129,28 @@ def _git_paths(
 ) -> tuple[bytes, ...]:
     output = _git_output(
         root,
-        ("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."),
+        # Only project .gitignore rules belong to a reproducible checkout.
+        # The -t marker identifies untracked files even if local excludes
+        # suppress them in git status.
+        (
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-per-directory=.gitignore",
+            "-t",
+            "-z",
+            "--",
+            ".",
+        ),
         action="list Git-visible source paths",
         checkpoint=checkpoint,
     )
-    return tuple(sorted({path for path in output.split(b"\0") if path}))
+    return tuple(
+        sorted(
+            {record for record in output.split(b"\0") if record},
+            key=lambda item: item[2:],
+        )
+    )
 
 
 def _git_status(
@@ -266,6 +284,16 @@ def _hash_path(
     if relative.is_absolute() or ".." in relative.parts:
         raise SourceIdentityError("Git returned a source path outside the app root")
     path = root / relative
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise SourceIdentityError(
+            f"could not resolve source path {relative.as_posix()!r} within the app root"
+        ) from exc
+    if not resolved.is_relative_to(root):
+        raise SourceIdentityError(
+            f"source path {relative.as_posix()!r} resolves outside the app root"
+        )
     _add_field(digest, relative_bytes)
     try:
         path_stat = path.lstat()

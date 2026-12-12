@@ -102,6 +102,16 @@ def test_check_pytest_ignores_ambient_selection_and_import_hooks(
     assert os.environ["PYTHONPATH"] == str(injected)
 
 
+def test_check_loads_the_installed_tool_before_project_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "app").mkdir()
+    (tmp_path / "pytest.py").write_text("raise AssertionError('shadowed')\n")
+    (tmp_path / "test_example.py").write_text("def test_example(): pass\n")
+    monkeypatch.setattr(_checks, "_check_commands", _pytest_only)
+    assert _run(tmp_path).ok
+
+
 def test_check_omits_snapshot_steps_for_unconfigured_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,7 +227,8 @@ def test_check_runs_every_step_and_bounds_failure_output(
 
     def start(command: list[str], **kwargs: Any) -> _FakeProcess:
         calls.append(command)
-        failed = command[2:4] == ["ruff", "format"]
+        assert command[1:3] == ["-P", "-m"]
+        failed = command[3:5] == ["ruff", "format"]
         kwargs["stdout_file"].write(
             ("é" * 35_000 if failed else "passed output").encode()
         )
