@@ -1113,6 +1113,36 @@ def _schema_json_types(
     return None
 
 
+def _schema_has_uuid_format(  # pyright: ignore[reportUnusedFunction]
+    root: Mapping[str, Any], schema: Mapping[str, Any]
+) -> bool:
+    """Follow named parameter aliases, including aliases inside unions."""
+    pending = [schema]
+    seen_refs: set[str] = set()
+    while pending:
+        branch = pending.pop()
+        reference = branch.get("$ref")
+        if isinstance(reference, str):
+            if reference.startswith("#/") and reference not in seen_refs:
+                seen_refs.add(reference)
+                target = _local_schema_reference(root, reference)
+                if target is not None:
+                    pending.append(target)
+            continue
+        format_name = branch.get("format")
+        if isinstance(format_name, str) and format_name.startswith("uuid"):
+            return True
+        for key in ("anyOf", "oneOf"):
+            choices = branch.get(key)
+            if isinstance(choices, list):
+                pending.extend(
+                    cast(Mapping[str, Any], choice)
+                    for choice in cast(list[object], choices)
+                    if isinstance(choice, Mapping)
+                )
+    return False
+
+
 def _schema_requires_non_empty_string(
     root: Mapping[str, Any],
     schema: Mapping[str, Any],

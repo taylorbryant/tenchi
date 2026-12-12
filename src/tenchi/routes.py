@@ -32,6 +32,7 @@ from .contracts import (
     ResponseT,
     _object_schema,  # pyright: ignore[reportPrivateUsage]
     _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
+    _schema_has_uuid_format,  # pyright: ignore[reportPrivateUsage]
     _schema_json_types,  # pyright: ignore[reportPrivateUsage]
     _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
 )
@@ -448,18 +449,14 @@ def _check_params_match_path(contract: Contract[Any, Any]) -> None:
         if converter not in {"int", "float", "uuid"}:
             continue
         field = by_name[name]
-        types = _schema_json_types(schema, field, seen_refs=set()) or frozenset()
-        if (
-            (converter == "int" and not types.intersection({"integer", "number"}))
-            or (converter == "float" and "number" not in types)
-            or (
-                converter == "uuid"
-                and not any(
-                    str(choice.get("format", "")).startswith("uuid")
-                    for choice in field.get("anyOf", [field])
-                )
+        if converter == "uuid":
+            compatible = _schema_has_uuid_format(schema, field)
+        else:
+            types = _schema_json_types(schema, field, seen_refs=set()) or frozenset()
+            compatible = "number" in types or (
+                converter == "int" and "integer" in types
             )
-        ):
+        if not compatible:
             raise RouteBindingError(
                 f"route({contract.name!r}): path parameter {name!r} is incompatible "
                 f"with the {converter!r} converter"

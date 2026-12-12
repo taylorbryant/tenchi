@@ -57,7 +57,9 @@ def check_finite(value: object) -> None:
             if not item.is_finite():
                 raise NonFiniteInput
             continue
-        if isinstance(item, str | bytes | int) or item is None or id(item) in seen:
+        if isinstance(item, str | bytes | bytearray | int | range) or item is None:
+            continue
+        if id(item) in seen:
             continue
         seen.add(id(item))
         if isinstance(item, BaseModel):
@@ -70,5 +72,5 @@ def check_finite(value: object) -> None:
             mapping = cast(Mapping[object, object], item)
             pending.extend(mapping.keys())
             pending.extend(mapping.values())
-        elif isinstance(item, list | tuple | set | frozenset):
+        elif isinstance(item, Collection):
             pending.extend(cast(Collection[object], item))

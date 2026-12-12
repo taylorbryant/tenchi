@@ -24,11 +24,12 @@ versions may change the public API.
   marks the tree dirty. Source paths resolving outside the application root fail
   verification. Check subprocesses load installed tools without prepending the
   working directory or inheriting `PYTHONPATH`.
-- Route binding rejects incompatible numeric and UUID path converters. Both
-  client and server reject non-finite HTTP request numbers before dispatch.
+- Route binding rejects incompatible numeric and UUID path converters while
+  accepting named UUID aliases, including aliases inside unions.
+- The client and server reject non-finite HTTP request numbers before dispatch,
+  including values nested in collections such as deques.
 - Job producers reject JSON that passes the input schema but loses a validated
   value, including secret masking or rounding during serialization.
-
 - Client retries honor `Retry-After` as a minimum wait. A valid server delay
   beyond the configured delay cap or remaining time budget stops retries with
   the current response error instead of retrying early. Attempt observers

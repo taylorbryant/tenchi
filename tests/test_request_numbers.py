@@ -1,3 +1,4 @@
+from collections import deque
 from uuid import UUID
 
 import pytest
@@ -118,6 +119,45 @@ async def test_finite_exponents_and_quoted_constants_remain_valid() -> None:
         assert await client.call(declared, request=value) == value
 
 
+async def test_server_rejects_non_finite_numbers_parsed_in_a_deque() -> None:
+    received: list[float] = []
+
+    async def record(request: deque[float], context: object) -> None:
+        received.extend(request)
+
+    declared = contract(method="POST", path="/scores", request=deque[float], status=204)
+    app = create_app(
+        routes=route_group(route(declared, record)), context_factory=object
+    )
+    async with open_http(app) as http:
+        response = await http.post("/scores", json=["nan"])
+        assert response.status_code == 422
+        assert response.json()["code"] == "VALIDATION_ERROR"
+        assert not received
+        assert (await http.post("/scores", json=["1.5"])).status_code == 204
+        assert received == [1.5]
+
+
+async def test_client_rejects_non_finite_deque_items_before_they_become_null() -> None:
+    received: list[float | None] = []
+
+    async def record(request: deque[float | None], context: object) -> None:
+        received.extend(request)
+
+    declared = contract(
+        method="POST", path="/scores", request=deque[float | None], status=204
+    )
+    app = create_app(
+        routes=route_group(route(declared, record)), context_factory=object
+    )
+    async with open_client(app) as client:
+        with pytest.raises(ValueError, match="finite"):
+            await client.call(declared, request=deque([float("nan")]))
+        assert not received
+        await client.call(declared, request=deque([1.5, None]))
+        assert received == [1.5, None]
+
+
 def test_route_rejects_a_float_converter_with_an_integer_field() -> None:
     class Params(BaseModel):
         key: int
@@ -170,3 +210,44 @@ async def test_uuid_converter_preserves_typed_path() -> None:
     params = Params(key=UUID(int=123))
     async with open_client(app) as client:
         assert await client.call(declared, params=params) == params.key
+
+
+type ItemId = UUID
+type OwnerId = int | ItemId
+type LegacyId = str | int
+
+
+async def test_uuid_converter_accepts_aliases_directly_and_in_unions() -> None:
+    class Params(BaseModel):
+        item: ItemId
+        owner: OwnerId
+
+    async def lookup(params: Params, context: object) -> Params:
+        return params
+
+    declared = contract(
+        method="GET",
+        path="/items/{item:uuid}/owners/{owner:uuid}",
+        params=Params,
+        response=Params,
+    )
+    app = create_app(
+        routes=route_group(route(declared, lookup)), context_factory=object
+    )
+    params = Params(item=UUID(int=123), owner=UUID(int=456))
+    async with open_client(app) as client:
+        assert await client.call(declared, params=params) == params
+
+
+def test_uuid_converter_rejects_a_named_union_without_a_uuid() -> None:
+    class Params(BaseModel):
+        key: LegacyId
+
+    async def lookup(params: Params, context: object) -> None:
+        pass
+
+    with pytest.raises(RouteBindingError, match=r"key.*uuid"):
+        route(
+            contract(method="GET", path="/items/{key:uuid}", params=Params, status=204),
+            lookup,
+        )
