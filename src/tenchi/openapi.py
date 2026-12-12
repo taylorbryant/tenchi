@@ -570,7 +570,7 @@ def _successful_response(
     if response_type is not None:
         assert media_type is not None
         validate_response_aliases(
-            TypeAdapter(response_type),
+            TypeAdapter[Any](cast(Any, response_type)),
             label=f"openapi: route {declared.name!r} response",
         )
         response_schema = _json_schema(

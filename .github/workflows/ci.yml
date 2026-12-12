@@ -17,10 +17,25 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - name: Resolve declared direct-dependency lower bounds
+      - name: Smoke test the wheel at exact runtime minimums without dev dependencies
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheel"
+          uv run --no-project --python 3.12 - <<'PY' > "$RUNNER_TEMP/minimums.txt"
+          import re
+          import tomllib
+          with open("pyproject.toml", "rb") as project:
+              for requirement in tomllib.load(project)["project"]["dependencies"]:
+                  if not re.fullmatch(r"[\w.-]+>=[\d.]+", requirement):
+                      raise ValueError(f"Specify the exact minimum for {requirement}")
+                  print(requirement.replace(">=", "=="))
+          PY
+          uv run --no-project --isolated --python 3.12 --resolution highest \
+            --with "$RUNNER_TEMP"/wheel/*.whl --with-requirements "$RUNNER_TEMP/minimums.txt" \
+            python -I tests/minimum_runtime.py
+      - name: Resolve the lowest compatible direct dependencies with dev tools
         run: uv lock --upgrade
       - run: uv sync --locked
-      - name: Run tests against declared lower bounds
+      - name: Run the suite with the lowest compatible development environment
         run: uv run pytest
 
   checks:

@@ -34,10 +34,10 @@ classifiers = [
 dependencies = [
     "httpx>=0.27",
     "jsonschema>=4.23",
-    "pydantic>=2.7",
+    "pydantic>=2.10",
     "referencing>=0.28.4",
     "starlette>=0.37",
-    "typing-extensions>=4.10",
+    "typing-extensions>=4.13",
 ]
 
 [project.optional-dependencies]
@@ -89,6 +89,7 @@ exclude = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests", "examples/todos"]
 pythonpath = [".", "examples/todos"]
 
@@ -97,7 +98,10 @@ line-length = 88
 src = ["src", "tests", "benchmarks", "examples/todos", "examples/taskboard"]
 # Task fixtures become the generated application's ``app`` package, so its
 # Ruff configuration—not the framework checkout's import roots—is authoritative.
-extend-exclude = ["benchmarks/agent_changes/tasks/**/fixture/**"]
+extend-exclude = [
+    "benchmarks/agent_changes/tasks/**/fixture/**",
+    "benchmarks/agent_changes/tasks/_shared/**",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
@@ -107,7 +111,10 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 # would collide with the todos example). Benchmark fixtures likewise become a
 # generated app package. Both are checked in their own project environments.
 include = ["src", "tests", "benchmarks", "examples/todos"]
-exclude = ["benchmarks/agent_changes/tasks/**/fixture/**"]
+exclude = [
+    "benchmarks/agent_changes/tasks/**/fixture/**",
+    "benchmarks/agent_changes/tasks/_shared/**",
+]
 extraPaths = ["examples/todos"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
