@@ -7,31 +7,40 @@ incomplete analysis for compatibility.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from math import isfinite
 from typing import Literal, cast
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
-
+from ._compatibility_http import (
+    HTTP_METHODS,
+    documents_framework_internal_error,
+    effective_security,
+    has_idempotency_key_parameter,
+    is_error_status,
+    is_legacy_tenchi_error,
+    is_public_security,
+    operation_label,
+    operation_sort_key,
+    operations,
+    parameter_location,
+    parameters,
+    tenchi_error_codes,
+)
+from ._manifest_validation import (
+    evaluation_manifest_document,
+    job_manifest_document,
+    tool_manifest_document,
+)
 from ._schema_compatibility import (
     ChangeSeverity,
     Direction,
     JsonObject,
+    as_object,
     compare_schema,
+    field_changed,
 )
-from .contracts import (
-    _schema_json_types,  # pyright: ignore[reportPrivateUsage]
-    _schema_requires_non_empty_string,  # pyright: ignore[reportPrivateUsage]
-)
-from .errors import ERROR_SOURCE_HEADER as _ERROR_SOURCE_HEADER
-from .errors import internal_server_error as _internal_server_error
-from .evaluations import MAX_EVALUATION_TOKENS
 
 type CompatibilityStatus = Literal["compatible", "incompatible", "review required"]
-type OperationKey = tuple[str, str]
 
 __all__ = [
     "CompatibilityChange",
@@ -51,11 +60,6 @@ _SEVERITIES: tuple[ChangeSeverity, ...] = (
     "additive",
     "metadata",
     "unknown",
-)
-_TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
-_METRIC_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-_HTTP_METHODS = frozenset(
-    {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
 )
 _ROOT_KNOWN = frozenset({"openapi", "info", "paths", "components", "security"})
 _COMPONENTS_KNOWN = frozenset({"schemas", "securitySchemes"})
@@ -145,12 +149,12 @@ class _Analyzer:
         self.changes = _Collector()
 
     def run(self) -> CompatibilityReport:
-        if _field_changed(self.baseline, self.current, "info"):
+        if field_changed(self.baseline, self.current, "info"):
             self.changes.add("metadata", "document", "API metadata changed")
 
-        before_components = _object(self.baseline.get("components"))
-        after_components = _object(self.current.get("components"))
-        if _field_changed(before_components, after_components, "securitySchemes"):
+        before_components = as_object(self.baseline.get("components"))
+        after_components = as_object(self.current.get("components"))
+        if field_changed(before_components, after_components, "securitySchemes"):
             self.changes.add(
                 "unknown", "document security", "security scheme definitions changed"
             )
@@ -170,36 +174,36 @@ class _Analyzer:
         )
         self._compare_path_fields()
 
-        before_operations = _operations(self.baseline)
-        after_operations = _operations(self.current)
+        before_operations = operations(self.baseline)
+        after_operations = operations(self.current)
         before_keys = set(before_operations)
         after_keys = set(after_operations)
-        for method, path in sorted(after_keys - before_keys, key=_operation_sort_key):
+        for method, path in sorted(after_keys - before_keys, key=operation_sort_key):
             self.changes.add(
-                "additive", _operation_label(method, path), "operation added"
+                "additive", operation_label(method, path), "operation added"
             )
-        for method, path in sorted(before_keys - after_keys, key=_operation_sort_key):
+        for method, path in sorted(before_keys - after_keys, key=operation_sort_key):
             self.changes.add(
-                "breaking", _operation_label(method, path), "operation removed"
+                "breaking", operation_label(method, path), "operation removed"
             )
-        for method, path in sorted(before_keys & after_keys, key=_operation_sort_key):
+        for method, path in sorted(before_keys & after_keys, key=operation_sort_key):
             self._compare_operation(
                 before_operations[(method, path)],
                 after_operations[(method, path)],
-                location=_operation_label(method, path),
+                location=operation_label(method, path),
             )
         return CompatibilityReport(tuple(self.changes.values))
 
     def _compare_path_fields(self) -> None:
-        before_paths = _object(self.baseline.get("paths"))
-        after_paths = _object(self.current.get("paths"))
+        before_paths = as_object(self.baseline.get("paths"))
+        after_paths = as_object(self.current.get("paths"))
         for path in sorted(set(before_paths) | set(after_paths)):
-            before = _object(before_paths.get(path))
-            after = _object(after_paths.get(path))
+            before = as_object(before_paths.get(path))
+            after = as_object(after_paths.get(path))
             self._unknown_fields(
                 before,
                 after,
-                known=_HTTP_METHODS,
+                known=HTTP_METHODS,
                 location=f"path {path}",
                 message="unsupported path fields changed",
             )
@@ -207,18 +211,18 @@ class _Analyzer:
     def _compare_operation(
         self, before: JsonObject, after: JsonObject, *, location: str
     ) -> None:
-        if _field_changed(before, after, "operationId"):
+        if field_changed(before, after, "operationId"):
             self.changes.add("breaking", location, "operation id changed")
-        if any(_field_changed(before, after, key) for key in _OPERATION_METADATA):
+        if any(field_changed(before, after, key) for key in _OPERATION_METADATA):
             self.changes.add("metadata", location, "operation metadata changed")
-        if _field_changed(before, after, "x-timeout-seconds"):
+        if field_changed(before, after, "x-timeout-seconds"):
             self.changes.add("unknown", location, "request timeout changed")
         self._compare_webhook_requirement(before, after, location=location)
         self._compare_idempotency_guarantee(before, after, location=location)
 
         self._compare_security(
-            _effective_security(self.baseline, before),
-            _effective_security(self.current, after),
+            effective_security(self.baseline, before),
+            effective_security(self.current, after),
             location=location,
         )
         self._compare_parameters(
@@ -245,7 +249,7 @@ class _Analyzer:
         *,
         location: str,
     ) -> None:
-        if not _field_changed(before, after, "x-tenchi-webhook"):
+        if not field_changed(before, after, "x-tenchi-webhook"):
             return
         before_value = before.get("x-tenchi-webhook", False)
         after_value = after.get("x-tenchi-webhook", False)
@@ -276,13 +280,13 @@ class _Analyzer:
         location: str,
     ) -> None:
         field = "x-tenchi-idempotency-key"
-        if not _field_changed(before, after, field):
+        if not field_changed(before, after, field):
             return
         before_value = before.get(field)
         after_value = after.get(field)
         expected = "Idempotency-Key"
-        before_valid = _has_idempotency_key_parameter(self.baseline, before)
-        after_valid = _has_idempotency_key_parameter(self.current, after)
+        before_valid = has_idempotency_key_parameter(self.baseline, before)
+        after_valid = has_idempotency_key_parameter(self.current, after)
         if before_value is None and after_value == expected and after_valid:
             self.changes.add(
                 "additive",
@@ -307,8 +311,8 @@ class _Analyzer:
     ) -> None:
         if before == after:
             return
-        before_public = _is_public_security(before)
-        after_public = _is_public_security(after)
+        before_public = is_public_security(before)
+        after_public = is_public_security(after)
         if before_public and after_public:
             return
         if before_public:
@@ -323,8 +327,8 @@ class _Analyzer:
     def _compare_parameters(
         self, before_value: object, after_value: object, *, location: str
     ) -> None:
-        before = _parameters(before_value)
-        after = _parameters(after_value)
+        before = parameters(before_value)
+        after = parameters(after_value)
         if before is None or after is None:
             if before_value != after_value:
                 self.changes.add(
@@ -336,18 +340,14 @@ class _Analyzer:
         after_keys = set(after)
         for key in sorted(after_keys - before_keys):
             parameter = after[key]
-            parameter_location = _parameter_location(location, key)
+            added_location = parameter_location(location, key)
             if parameter.get("required") is True:
-                self.changes.add(
-                    "breaking", parameter_location, "required parameter added"
-                )
+                self.changes.add("breaking", added_location, "required parameter added")
             else:
-                self.changes.add(
-                    "additive", parameter_location, "optional parameter added"
-                )
+                self.changes.add("additive", added_location, "optional parameter added")
         for key in sorted(before_keys - after_keys):
             self.changes.add(
-                "breaking", _parameter_location(location, key), "parameter removed"
+                "breaking", parameter_location(location, key), "parameter removed"
             )
         for key in sorted(before_keys & after_keys):
             self._compare_parameter(before[key], after[key], location, key)
@@ -359,7 +359,7 @@ class _Analyzer:
         operation_location: str,
         key: tuple[str, str],
     ) -> None:
-        location = _parameter_location(operation_location, key)
+        location = parameter_location(operation_location, key)
         before_required = before.get("required") is True
         after_required = after.get("required") is True
         if not before_required and after_required:
@@ -373,7 +373,7 @@ class _Analyzer:
             location=location,
         )
         if any(
-            _field_changed(before, after, field)
+            field_changed(before, after, field)
             for field in ("description", "deprecated")
         ):
             self.changes.add("metadata", location, "parameter metadata changed")
@@ -388,8 +388,8 @@ class _Analyzer:
     def _compare_request_body(
         self, before_value: object, after_value: object, *, location: str
     ) -> None:
-        before = _object(before_value)
-        after = _object(after_value)
+        before = as_object(before_value)
+        after = as_object(after_value)
         body_location = f"{location} request body"
         if not before and not after:
             if before_value != after_value:
@@ -417,7 +417,7 @@ class _Analyzer:
             direction="input",
             location=body_location,
         )
-        if _field_changed(before, after, "description"):
+        if field_changed(before, after, "description"):
             self.changes.add("metadata", body_location, "request body metadata changed")
         self._unknown_fields(
             before,
@@ -430,8 +430,8 @@ class _Analyzer:
     def _compare_responses(
         self, before_value: object, after_value: object, *, location: str
     ) -> None:
-        before = _object(before_value)
-        after = _object(after_value)
+        before = as_object(before_value)
+        after = as_object(after_value)
         if not before or not after:
             if before_value != after_value:
                 self.changes.add("breaking", location, "response set changed")
@@ -440,9 +440,9 @@ class _Analyzer:
         after_statuses = set(after)
         for status in sorted(after_statuses - before_statuses):
             response_location = f"{location} response {status}"
-            if status == "500" and _documents_framework_internal_error(
+            if status == "500" and documents_framework_internal_error(
                 self.current,
-                _object(after[status]),
+                as_object(after[status]),
             ):
                 # Tenchi has always mapped unexpected and undeclared failures
                 # to this response. Adding it to generated OpenAPI corrects
@@ -460,10 +460,10 @@ class _Analyzer:
             )
         for status in sorted(before_statuses & after_statuses):
             self._compare_response(
-                _object(before[status]),
-                _object(after[status]),
+                as_object(before[status]),
+                as_object(after[status]),
                 location=f"{location} response {status}",
-                error=_is_error_status(status),
+                error=is_error_status(status),
             )
 
     def _compare_response(
@@ -475,10 +475,10 @@ class _Analyzer:
         error: bool,
     ) -> None:
         has_exact_error_codes = error and (
-            _tenchi_error_codes(self.baseline, before) is not None
-            and _tenchi_error_codes(self.current, after) is not None
+            tenchi_error_codes(self.baseline, before) is not None
+            and tenchi_error_codes(self.current, after) is not None
         )
-        if _field_changed(before, after, "description"):
+        if field_changed(before, after, "description"):
             self.changes.add(
                 "metadata" if not error or has_exact_error_codes else "breaking",
                 location,
@@ -522,10 +522,10 @@ class _Analyzer:
         *,
         location: str,
     ) -> bool:
-        before_codes = _tenchi_error_codes(self.baseline, before)
-        after_codes = _tenchi_error_codes(self.current, after)
-        before_legacy = _is_legacy_tenchi_error(self.baseline, before)
-        after_legacy = _is_legacy_tenchi_error(self.current, after)
+        before_codes = tenchi_error_codes(self.baseline, before)
+        after_codes = tenchi_error_codes(self.current, after)
+        before_legacy = is_legacy_tenchi_error(self.baseline, before)
+        after_legacy = is_legacy_tenchi_error(self.current, after)
 
         if before_legacy and after_codes is not None:
             self.changes.add("additive", location, "error codes documented")
@@ -553,8 +553,8 @@ class _Analyzer:
     def _compare_headers(
         self, before_value: object, after_value: object, *, location: str
     ) -> None:
-        before = _object(before_value)
-        after = _object(after_value)
+        before = as_object(before_value)
+        after = as_object(after_value)
         before_names = set(before)
         after_names = set(after)
         for name in sorted(after_names - before_names, key=str.casefold):
@@ -567,8 +567,8 @@ class _Analyzer:
             )
         for name in sorted(before_names & after_names, key=str.casefold):
             self._compare_header(
-                _object(before[name]),
-                _object(after[name]),
+                as_object(before[name]),
+                as_object(after[name]),
                 location=f"{location} header {name!r}",
             )
 
@@ -588,7 +588,7 @@ class _Analyzer:
             location=location,
         )
         if any(
-            _field_changed(before, after, field)
+            field_changed(before, after, field)
             for field in ("description", "deprecated")
         ):
             self.changes.add("metadata", location, "response header metadata changed")
@@ -608,8 +608,8 @@ class _Analyzer:
         direction: Direction,
         location: str,
     ) -> None:
-        before = _object(before_value)
-        after = _object(after_value)
+        before = as_object(before_value)
+        after = as_object(after_value)
         before_types = set(before)
         after_types = set(after)
         for media_type in sorted(after_types - before_types):
@@ -620,8 +620,8 @@ class _Analyzer:
         for media_type in sorted(before_types - after_types):
             self.changes.add("breaking", location, f"media type removed: {media_type}")
         for media_type in sorted(before_types & after_types):
-            before_media = _object(before[media_type])
-            after_media = _object(after[media_type])
+            before_media = as_object(before[media_type])
+            after_media = as_object(after[media_type])
             media_location = f"{location} {media_type}"
             self._schema(
                 before_media.get("schema"),
@@ -630,7 +630,7 @@ class _Analyzer:
                 location=media_location,
             )
             if any(
-                _field_changed(before_media, after_media, field)
+                field_changed(before_media, after_media, field)
                 for field in ("example", "examples")
             ):
                 self.changes.add("metadata", media_location, "examples changed")
@@ -670,7 +670,7 @@ class _Analyzer:
         message: str,
     ) -> None:
         unknown = (set(before) | set(after)) - known
-        if any(_field_changed(before, after, key) for key in unknown):
+        if any(field_changed(before, after, key) for key in unknown):
             self.changes.add("unknown", location, message)
 
 
@@ -722,7 +722,7 @@ class _ToolAnalyzer:
 
         known = {"schema_version", "tools"}
         if any(
-            _field_changed(self.baseline, self.current, key)
+            field_changed(self.baseline, self.current, key)
             for key in (set(self.baseline) | set(self.current)) - known
         ):
             self.changes.add(
@@ -739,11 +739,11 @@ class _ToolAnalyzer:
         *,
         location: str,
     ) -> None:
-        if _field_changed(before, after, "description"):
+        if field_changed(before, after, "description"):
             self.changes.add("metadata", location, "description changed")
 
-        before_input = _object(before["input_schema"])
-        after_input = _object(after["input_schema"])
+        before_input = as_object(before["input_schema"])
+        after_input = as_object(after["input_schema"])
         compare_schema(
             before_input,
             after_input,
@@ -753,8 +753,8 @@ class _ToolAnalyzer:
             location=f"{location} input",
             changes=self.changes,
         )
-        before_output = _object(before["output_schema"])
-        after_output = _object(after["output_schema"])
+        before_output = as_object(before["output_schema"])
+        after_output = as_object(after["output_schema"])
         compare_schema(
             before_output,
             after_output,
@@ -770,8 +770,8 @@ class _ToolAnalyzer:
             location=location,
         )
         self._compare_annotations(
-            _object(before["annotations"]),
-            _object(after["annotations"]),
+            as_object(before["annotations"]),
+            as_object(after["annotations"]),
             location=location,
         )
 
@@ -784,7 +784,7 @@ class _ToolAnalyzer:
             "annotations",
         }
         if any(
-            _field_changed(before, after, key)
+            field_changed(before, after, key)
             for key in (set(before) | set(after)) - known
         ):
             self.changes.add(
@@ -818,14 +818,14 @@ class _ToolAnalyzer:
             error_location = f"{location} error {code!r}"
             before_error = before[code]
             after_error = after[code]
-            if _field_changed(before_error, after_error, "message"):
+            if field_changed(before_error, after_error, "message"):
                 self.changes.add(
                     "metadata",
                     error_location,
                     "error message changed",
                 )
             if any(
-                _field_changed(before_error, after_error, key)
+                field_changed(before_error, after_error, key)
                 for key in (set(before_error) | set(after_error)) - {"code", "message"}
             ):
                 self.changes.add(
@@ -861,7 +861,7 @@ class _ToolAnalyzer:
             )
         known = set(safer_value)
         if any(
-            _field_changed(before, after, key)
+            field_changed(before, after, key)
             for key in (set(before) | set(after)) - known
         ):
             self.changes.add(
@@ -881,8 +881,8 @@ def analyze_tool_compatibility(
     output schemas are compared as values existing consumers must continue to
     understand. Unsupported changes fail closed as unknown.
     """
-    before = _tool_manifest_document(baseline, label="baseline")
-    after = _tool_manifest_document(current, label="current")
+    before = tool_manifest_document(baseline, label="baseline")
+    after = tool_manifest_document(current, label="current")
     return _ToolAnalyzer(before, after).run()
 
 
@@ -913,10 +913,10 @@ class _JobAnalyzer:
             before = before_jobs[name]
             after = after_jobs[name]
             location = f"job {name!r}"
-            if _field_changed(before, after, "description"):
+            if field_changed(before, after, "description"):
                 self.changes.add("metadata", location, "description changed")
-            before_input = _object(before["input_schema"])
-            after_input = _object(after["input_schema"])
+            before_input = as_object(before["input_schema"])
+            after_input = as_object(after["input_schema"])
             compare_schema(
                 before_input,
                 after_input,
@@ -928,7 +928,7 @@ class _JobAnalyzer:
             )
             known = {"name", "description", "input_schema"}
             if any(
-                _field_changed(before, after, key)
+                field_changed(before, after, key)
                 for key in (set(before) | set(after)) - known
             ):
                 self.changes.add(
@@ -939,7 +939,7 @@ class _JobAnalyzer:
 
         known = {"schema_version", "jobs"}
         if any(
-            _field_changed(self.baseline, self.current, key)
+            field_changed(self.baseline, self.current, key)
             for key in (set(self.baseline) | set(self.current)) - known
         ):
             self.changes.add(
@@ -955,8 +955,8 @@ def analyze_job_compatibility(
     current: object,
 ) -> CompatibilityReport:
     """Classify changes between versioned durable job-message manifests."""
-    before = _job_manifest_document(baseline, label="baseline")
-    after = _job_manifest_document(current, label="current")
+    before = job_manifest_document(baseline, label="baseline")
+    after = job_manifest_document(current, label="current")
     return _JobAnalyzer(before, after).run()
 
 
@@ -992,7 +992,7 @@ class _EvaluationAnalyzer:
 
         known = {"schema_version", "evaluations"}
         if any(
-            _field_changed(self.baseline, self.current, key)
+            field_changed(self.baseline, self.current, key)
             for key in (set(self.baseline) | set(self.current)) - known
         ):
             self.changes.add(
@@ -1009,7 +1009,7 @@ class _EvaluationAnalyzer:
         *,
         location: str,
     ) -> None:
-        if _field_changed(before, after, "description"):
+        if field_changed(before, after, "description"):
             self.changes.add("metadata", location, "description changed")
 
         before_kind = before["kind"]
@@ -1073,7 +1073,7 @@ class _EvaluationAnalyzer:
             "max_cost_usd",
         }
         if any(
-            _field_changed(before, after, key)
+            field_changed(before, after, key)
             for key in (set(before) | set(after)) - known
         ):
             self.changes.add("unknown", location, "unsupported fields changed")
@@ -1134,7 +1134,7 @@ class _EvaluationAnalyzer:
             metric_location = f"{location} metric {name!r}"
             before_metric = before[name]
             after_metric = after[name]
-            if _field_changed(before_metric, after_metric, "description"):
+            if field_changed(before_metric, after_metric, "description"):
                 self.changes.add(
                     "metadata",
                     metric_location,
@@ -1149,7 +1149,7 @@ class _EvaluationAnalyzer:
             )
             known = {"name", "description", "threshold"}
             if any(
-                _field_changed(before_metric, after_metric, key)
+                field_changed(before_metric, after_metric, key)
                 for key in (set(before_metric) | set(after_metric)) - known
             ):
                 self.changes.add(
@@ -1208,8 +1208,8 @@ def analyze_evaluation_compatibility(
     current: object,
 ) -> CompatibilityReport:
     """Classify changes between payload-free evaluation policy manifests."""
-    before = _evaluation_manifest_document(baseline, label="baseline")
-    after = _evaluation_manifest_document(current, label="current")
+    before = evaluation_manifest_document(baseline, label="baseline")
+    after = evaluation_manifest_document(current, label="current")
     return _EvaluationAnalyzer(before, after).run()
 
 
@@ -1308,7 +1308,7 @@ def render_evaluation_compatibility_report(
 
 
 def _document(value: object, *, label: str) -> JsonObject:
-    document = _object(value)
+    document = as_object(value)
     if not document:
         raise ValueError(f"{label} must be an OpenAPI object document")
     if document.get("openapi") != "3.1.0":
@@ -1321,15 +1321,15 @@ def _document(value: object, *, label: str) -> JsonObject:
     components = document.get("components")
     if components is not None and not isinstance(components, Mapping):
         raise ValueError(f"{label} OpenAPI components must be an object")
-    component_map = _object(cast(object, components))
+    component_map = as_object(cast(object, components))
     for key in ("schemas", "securitySchemes"):
         if key in component_map and not isinstance(component_map[key], Mapping):
             raise ValueError(f"{label} OpenAPI components.{key} must be an object")
-    for path, path_item_value in _object(cast(object, paths)).items():
+    for path, path_item_value in as_object(cast(object, paths)).items():
         if not isinstance(path_item_value, Mapping):
             raise ValueError(f"{label} OpenAPI path {path!r} must be an object")
-        path_item = _object(cast(object, path_item_value))
-        for method in _HTTP_METHODS & set(path_item):
+        path_item = as_object(cast(object, path_item_value))
+        for method in HTTP_METHODS & set(path_item):
             if not isinstance(path_item[method], Mapping):
                 raise ValueError(
                     f"{label} OpenAPI operation {method.upper()} {path} "
@@ -1338,366 +1338,11 @@ def _document(value: object, *, label: str) -> JsonObject:
     return document
 
 
-def _tool_manifest_document(value: object, *, label: str) -> JsonObject:
-    document = _object(value)
-    if not document:
-        raise ValueError(f"{label} must be a tool manifest object")
-    version = document.get("schema_version")
-    if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
-        raise ValueError(
-            f"{label} tool manifest must contain a positive schema_version"
-        )
-    raw_tools = document.get("tools")
-    if not isinstance(raw_tools, Sequence) or isinstance(raw_tools, str | bytes):
-        raise ValueError(f"{label} tool manifest must contain a tools array")
-
-    names: set[str] = set()
-    for index, value in enumerate(cast(Sequence[object], raw_tools)):
-        tool = _object(value)
-        name = tool.get("name")
-        if not isinstance(name, str) or _TOOL_NAME.fullmatch(name) is None:
-            raise ValueError(
-                f"{label} tool manifest tools[{index}].name must use dotted snake_case"
-            )
-        if name in names:
-            raise ValueError(f"{label} tool manifest repeats tool {name!r}")
-        names.add(name)
-        description = tool.get("description")
-        if not isinstance(description, str) or not description.strip():
-            raise ValueError(
-                f"{label} tool manifest tool {name!r} must contain a "
-                "non-empty description"
-            )
-        for field in ("input_schema", "output_schema", "annotations"):
-            if not isinstance(tool.get(field), Mapping):
-                raise ValueError(
-                    f"{label} tool manifest tool {name!r} {field} must be an object"
-                )
-        for field in ("input_schema", "output_schema"):
-            try:
-                Draft202012Validator.check_schema(_object(tool[field]))
-            except SchemaError as exc:
-                raise ValueError(
-                    f"{label} tool manifest tool {name!r} {field} "
-                    f"is not valid JSON Schema: {exc}"
-                ) from exc
-        _validate_tool_errors(tool, label=label, name=name)
-        annotations = _object(tool["annotations"])
-        for annotation in (
-            "read_only",
-            "destructive",
-            "idempotent",
-            "open_world",
-        ):
-            if not isinstance(annotations.get(annotation), bool):
-                raise ValueError(
-                    f"{label} tool manifest tool {name!r} annotation "
-                    f"{annotation!r} must be boolean"
-                )
-        if annotations["read_only"] is True and (
-            annotations["destructive"] is True or annotations["idempotent"] is not True
-        ):
-            raise ValueError(
-                f"{label} tool manifest tool {name!r} has inconsistent "
-                "read-only safety annotations"
-            )
-    return document
-
-
-def _validate_tool_errors(tool: JsonObject, *, label: str, name: str) -> None:
-    raw_errors = tool.get("errors")
-    if not isinstance(raw_errors, Sequence) or isinstance(raw_errors, str | bytes):
-        raise ValueError(f"{label} tool manifest tool {name!r} errors must be an array")
-    codes: set[str] = set()
-    for index, value in enumerate(cast(Sequence[object], raw_errors)):
-        error = _object(value)
-        code = error.get("code")
-        message = error.get("message")
-        if not isinstance(code, str) or not code or not isinstance(message, str):
-            raise ValueError(
-                f"{label} tool manifest tool {name!r} errors[{index}] "
-                "must contain string code and message values"
-            )
-        if code in codes:
-            raise ValueError(
-                f"{label} tool manifest tool {name!r} repeats error {code!r}"
-            )
-        codes.add(code)
-
-
-def _job_manifest_document(value: object, *, label: str) -> JsonObject:
-    document = _object(value)
-    if not document:
-        raise ValueError(f"{label} must be a job manifest object")
-    version = document.get("schema_version")
-    if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
-        raise ValueError(f"{label} job manifest must contain a positive schema_version")
-    raw_jobs = document.get("jobs")
-    if not isinstance(raw_jobs, Sequence) or isinstance(raw_jobs, str | bytes):
-        raise ValueError(f"{label} job manifest must contain a jobs array")
-
-    names: set[str] = set()
-    for index, value in enumerate(cast(Sequence[object], raw_jobs)):
-        declared = _object(value)
-        required = {"name", "description", "input_schema"}
-        missing = required - set(declared)
-        if missing:
-            fields = ", ".join(sorted(missing))
-            raise ValueError(
-                f"{label} job manifest jobs[{index}] is missing required fields: "
-                f"{fields}"
-            )
-        name = declared.get("name")
-        if not isinstance(name, str) or _TOOL_NAME.fullmatch(name) is None:
-            raise ValueError(
-                f"{label} job manifest jobs[{index}].name must use dotted snake_case"
-            )
-        if name in names:
-            raise ValueError(f"{label} job manifest repeats job {name!r}")
-        names.add(name)
-        description = declared.get("description")
-        if description is not None and (
-            not isinstance(description, str) or not description.strip()
-        ):
-            raise ValueError(
-                f"{label} job manifest job {name!r} description must be null "
-                "or a non-empty string"
-            )
-        input_schema = declared.get("input_schema")
-        if not isinstance(input_schema, Mapping):
-            raise ValueError(
-                f"{label} job manifest job {name!r} input_schema must be an object"
-            )
-        try:
-            Draft202012Validator.check_schema(_object(cast(object, input_schema)))
-        except SchemaError as exc:
-            raise ValueError(
-                f"{label} job manifest job {name!r} input_schema is not valid "
-                f"JSON Schema: {exc}"
-            ) from exc
-    return document
-
-
-def _evaluation_manifest_document(value: object, *, label: str) -> JsonObject:
-    document = _object(value)
-    if not document:
-        raise ValueError(f"{label} must be an evaluation manifest object")
-    version = document.get("schema_version")
-    if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
-        raise ValueError(
-            f"{label} evaluation manifest must contain a positive schema_version"
-        )
-    raw_evaluations = document.get("evaluations")
-    if not isinstance(raw_evaluations, Sequence) or isinstance(
-        raw_evaluations, str | bytes
-    ):
-        raise ValueError(
-            f"{label} evaluation manifest must contain an evaluations array"
-        )
-
-    names: set[str] = set()
-    for index, value in enumerate(cast(Sequence[object], raw_evaluations)):
-        declared = _object(value)
-        required = {
-            "name",
-            "description",
-            "kind",
-            "case_schema",
-            "cases",
-            "metrics",
-            "timeout_seconds",
-            "max_tokens",
-            "max_cost_usd",
-        }
-        missing = required - set(declared)
-        if missing:
-            fields = ", ".join(sorted(missing))
-            raise ValueError(
-                f"{label} evaluation manifest evaluations[{index}] is missing "
-                f"required fields: {fields}"
-            )
-        name = declared.get("name")
-        if not isinstance(name, str) or _TOOL_NAME.fullmatch(name) is None:
-            raise ValueError(
-                f"{label} evaluation manifest evaluations[{index}].name must "
-                "use dotted snake_case"
-            )
-        if name in names:
-            raise ValueError(f"{label} evaluation manifest repeats evaluation {name!r}")
-        names.add(name)
-        description = declared.get("description")
-        if description is not None and (
-            not isinstance(description, str) or not description.strip()
-        ):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} description "
-                "must be null or a non-empty string"
-            )
-        if declared.get("kind") not in ("deterministic", "model"):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} kind must be "
-                "'deterministic' or 'model'"
-            )
-        case_schema = declared.get("case_schema")
-        if not isinstance(case_schema, Mapping):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} case_schema "
-                "must be an object"
-            )
-        try:
-            Draft202012Validator.check_schema(_object(cast(object, case_schema)))
-        except SchemaError as exc:
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} case_schema "
-                f"is not valid JSON Schema: {exc}"
-            ) from exc
-        _validate_evaluation_names(
-            declared.get("cases"),
-            label=label,
-            evaluation=name,
-        )
-        _validate_evaluation_metrics(declared, label=label, name=name)
-        _validate_positive_number(
-            declared.get("timeout_seconds"),
-            label=(f"{label} evaluation manifest evaluation {name!r} timeout_seconds"),
-        )
-        max_tokens = declared.get("max_tokens")
-        if max_tokens is not None and (
-            not isinstance(max_tokens, int)
-            or isinstance(max_tokens, bool)
-            or max_tokens <= 0
-            or max_tokens > MAX_EVALUATION_TOKENS
-        ):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} max_tokens "
-                f"must be null or an integer from 1 to {MAX_EVALUATION_TOKENS}"
-            )
-        max_cost_usd = declared.get("max_cost_usd")
-        if max_cost_usd is not None:
-            _validate_positive_number(
-                max_cost_usd,
-                label=(f"{label} evaluation manifest evaluation {name!r} max_cost_usd"),
-            )
-    return document
-
-
-def _validate_evaluation_names(
-    value: object,
-    *,
-    label: str,
-    evaluation: str,
-) -> None:
-    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
-        raise ValueError(
-            f"{label} evaluation manifest evaluation {evaluation!r} cases must "
-            "be an array"
-        )
-    cases = cast(Sequence[object], value)
-    if not cases:
-        raise ValueError(
-            f"{label} evaluation manifest evaluation {evaluation!r} must contain "
-            "at least one case"
-        )
-    names: set[str] = set()
-    for index, name in enumerate(cases):
-        if not isinstance(name, str) or _TOOL_NAME.fullmatch(name) is None:
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {evaluation!r} "
-                f"cases[{index}] must use dotted snake_case"
-            )
-        if name in names:
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {evaluation!r} repeats "
-                f"case {name!r}"
-            )
-        names.add(name)
-
-
-def _validate_evaluation_metrics(
-    declared: JsonObject,
-    *,
-    label: str,
-    name: str,
-) -> None:
-    value = declared.get("metrics")
-    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
-        raise ValueError(
-            f"{label} evaluation manifest evaluation {name!r} metrics must be an array"
-        )
-    metrics = cast(Sequence[object], value)
-    if not metrics:
-        raise ValueError(
-            f"{label} evaluation manifest evaluation {name!r} must contain "
-            "at least one metric"
-        )
-    names: set[str] = set()
-    for index, value in enumerate(metrics):
-        metric = _object(value)
-        missing = {"name", "description", "threshold"} - set(metric)
-        if missing:
-            fields = ", ".join(sorted(missing))
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} "
-                f"metrics[{index}] is missing required fields: {fields}"
-            )
-        metric_name = metric.get("name")
-        if (
-            not isinstance(metric_name, str)
-            or _METRIC_NAME.fullmatch(metric_name) is None
-        ):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} "
-                f"metrics[{index}].name must use snake_case"
-            )
-        if metric_name in names:
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} repeats "
-                f"metric {metric_name!r}"
-            )
-        names.add(metric_name)
-        description = metric.get("description")
-        if description is not None and (
-            not isinstance(description, str) or not description.strip()
-        ):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} metric "
-                f"{metric_name!r} description must be null or a non-empty string"
-            )
-        threshold = metric.get("threshold")
-        if (
-            not isinstance(threshold, int | float)
-            or isinstance(threshold, bool)
-            or not _is_finite_number(threshold)
-            or not 0 <= threshold <= 1
-        ):
-            raise ValueError(
-                f"{label} evaluation manifest evaluation {name!r} metric "
-                f"{metric_name!r} threshold must be a finite number from 0 to 1"
-            )
-
-
-def _validate_positive_number(value: object, *, label: str) -> None:
-    if (
-        not isinstance(value, int | float)
-        or isinstance(value, bool)
-        or not _is_finite_number(value)
-        or value <= 0
-    ):
-        raise ValueError(f"{label} must be a finite number greater than zero")
-
-
-def _is_finite_number(value: int | float) -> bool:
-    try:
-        return isfinite(value)
-    except OverflowError:
-        return False
-
-
 def _evaluations_by_name(document: JsonObject) -> dict[str, JsonObject]:
     return {
         cast(str, declared["name"]): declared
         for value in cast(Sequence[object], document["evaluations"])
-        if (declared := _object(value))
+        if (declared := as_object(value))
     }
 
 
@@ -1705,7 +1350,7 @@ def _evaluation_metrics(declared: JsonObject) -> dict[str, JsonObject]:
     return {
         cast(str, metric["name"]): metric
         for value in cast(Sequence[object], declared["metrics"])
-        if (metric := _object(value))
+        if (metric := as_object(value))
     }
 
 
@@ -1713,7 +1358,7 @@ def _tools_by_name(document: JsonObject) -> dict[str, JsonObject]:
     return {
         cast(str, tool["name"]): tool
         for value in cast(Sequence[object], document["tools"])
-        if (tool := _object(value))
+        if (tool := as_object(value))
     }
 
 
@@ -1721,7 +1366,7 @@ def _jobs_by_name(document: JsonObject) -> dict[str, JsonObject]:
     return {
         cast(str, job["name"]): job
         for value in cast(Sequence[object], document["jobs"])
-        if (job := _object(value))
+        if (job := as_object(value))
     }
 
 
@@ -1729,238 +1374,5 @@ def _tool_errors(tool: JsonObject) -> dict[str, JsonObject]:
     return {
         cast(str, error["code"]): error
         for value in cast(Sequence[object], tool["errors"])
-        if (error := _object(value))
+        if (error := as_object(value))
     }
-
-
-def _parameters(value: object) -> dict[tuple[str, str], JsonObject] | None:
-    if value is None:
-        return {}
-    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
-        return None
-    result: dict[tuple[str, str], JsonObject] = {}
-    for item in cast(Sequence[object], value):
-        parameter = _object(item)
-        name = parameter.get("name")
-        location = parameter.get("in")
-        if not isinstance(name, str) or not isinstance(location, str):
-            return None
-        key = (location, name)
-        if key in result:
-            return None
-        result[key] = parameter
-    return result
-
-
-def _has_idempotency_key_parameter(
-    document: JsonObject,
-    operation: JsonObject,
-) -> bool:
-    parameters = _parameters(operation.get("parameters"))
-    if parameters is None:
-        return False
-    matches = [
-        parameter
-        for (location, name), parameter in parameters.items()
-        if location == "header" and name.casefold() == "idempotency-key"
-    ]
-    if len(matches) != 1 or matches[0].get("required") is not True:
-        return False
-    schema = _object(matches[0].get("schema"))
-    return _schema_json_types(document, schema, seen_refs=set()) == frozenset(
-        {"string"}
-    ) and _schema_requires_non_empty_string(document, schema, seen_refs=set())
-
-
-def _effective_security(document: JsonObject, operation: JsonObject) -> object:
-    return (
-        operation.get("security")
-        if "security" in operation
-        else document.get("security")
-    )
-
-
-def _is_public_security(value: object) -> bool:
-    return value is None or value == []
-
-
-def _operations(document: JsonObject) -> dict[OperationKey, JsonObject]:
-    operations: dict[OperationKey, JsonObject] = {}
-    for path, path_item in _object(document.get("paths")).items():
-        for method, operation in _object(path_item).items():
-            if method in _HTTP_METHODS:
-                operations[(method, path)] = _object(operation)
-    return operations
-
-
-def _object(value: object) -> JsonObject:
-    if not isinstance(value, Mapping):
-        return {}
-    mapping = cast(Mapping[object, object], value)
-    return {key: item for key, item in mapping.items() if isinstance(key, str)}
-
-
-def _field_changed(before: JsonObject, after: JsonObject, key: str) -> bool:
-    return (key in before) != (key in after) or before.get(key) != after.get(key)
-
-
-def _parameter_location(operation: str, key: tuple[str, str]) -> str:
-    location, name = key
-    return f"{operation} {location} parameter {name!r}"
-
-
-def _operation_label(method: str, path: str) -> str:
-    return f"{method.upper()} {path}"
-
-
-def _operation_sort_key(key: OperationKey) -> tuple[str, str]:
-    method, path = key
-    return path, method
-
-
-def _documents_framework_internal_error(
-    document: JsonObject,
-    response: JsonObject,
-) -> bool:
-    headers = _object(response.get("headers"))
-    if set(response) != {"description", "content", "headers"}:
-        return False
-    if not isinstance(response.get("description"), str):
-        return False
-    if len(headers) != 1 or not any(
-        name.casefold() == _ERROR_SOURCE_HEADER.casefold() for name in headers
-    ):
-        return False
-    codes = _tenchi_error_codes(document, response)
-    sources = _tenchi_error_sources(response)
-    return codes == frozenset({_internal_server_error.code}) and sources == frozenset(
-        {"framework"}
-    )
-
-
-def _tenchi_error_codes(
-    document: JsonObject,
-    response: JsonObject,
-) -> frozenset[str] | None:
-    schema = _application_json_schema(response)
-    if schema is None:
-        return None
-    all_of = schema.get("allOf")
-    if not isinstance(all_of, Sequence) or isinstance(all_of, str | bytes):
-        return None
-    parts = cast(Sequence[object], all_of)
-    if len(parts) != 2:
-        return None
-    envelope = _resolved_schema(document, parts[0])
-    restriction = _object(parts[1])
-    if set(schema) != {"allOf"} or not _is_tenchi_error_envelope(envelope):
-        return None
-    if set(restriction) != {"type", "properties"}:
-        return None
-    properties = _object(restriction.get("properties"))
-    if restriction.get("type") != "object" or set(properties) != {"code"}:
-        return None
-    code = _object(properties.get("code"))
-    if set(code) != {"type", "enum"} or code.get("type") != "string":
-        return None
-    raw_codes = code.get("enum")
-    if not isinstance(raw_codes, Sequence) or isinstance(raw_codes, str | bytes):
-        return None
-    codes = cast(Sequence[object], raw_codes)
-    if not codes or any(not isinstance(value, str) for value in codes):
-        return None
-    result = frozenset(cast(str, value) for value in codes)
-    return result if len(result) == len(codes) else None
-
-
-def _tenchi_error_sources(response: JsonObject) -> frozenset[str] | None:
-    headers = _object(response.get("headers"))
-    matches = [
-        _object(value)
-        for name, value in headers.items()
-        if name.casefold() == _ERROR_SOURCE_HEADER.casefold()
-    ]
-    if len(matches) != 1:
-        return None
-    source = matches[0]
-    if set(source) != {"description", "required", "schema"}:
-        return None
-    if not isinstance(source.get("description"), str):
-        return None
-    if source.get("required") is not True:
-        return None
-    schema = _object(source.get("schema"))
-    if set(schema) != {"type", "enum"} or schema.get("type") != "string":
-        return None
-    raw_sources = schema.get("enum")
-    if not isinstance(raw_sources, Sequence) or isinstance(raw_sources, str | bytes):
-        return None
-    sources = cast(Sequence[object], raw_sources)
-    if not sources or any(value not in {"app", "framework"} for value in sources):
-        return None
-    result = frozenset(cast(str, value) for value in sources)
-    return result if len(result) == len(sources) else None
-
-
-def _is_legacy_tenchi_error(document: JsonObject, response: JsonObject) -> bool:
-    schema = _application_json_schema(response)
-    return schema is not None and _is_tenchi_error_envelope(
-        _resolved_schema(document, schema)
-    )
-
-
-def _application_json_schema(response: JsonObject) -> JsonObject | None:
-    content = _object(response.get("content"))
-    if set(content) != {"application/json"}:
-        return None
-    media = _object(content.get("application/json"))
-    if set(media) != {"schema"}:
-        return None
-    schema = media.get("schema")
-    return _object(cast(object, schema)) if isinstance(schema, Mapping) else None
-
-
-def _resolved_schema(document: JsonObject, value: object) -> JsonObject:
-    schema = _object(value)
-    reference = schema.get("$ref")
-    prefix = "#/components/schemas/"
-    if not isinstance(reference, str) or not reference.startswith(prefix):
-        return schema
-    # OpenAPI 3.1 permits siblings next to $ref. They are real constraints,
-    # so this narrow recognizer must not discard them while deciding that a
-    # response has Tenchi's exact generated shape.
-    if set(schema) != {"$ref"}:
-        return {}
-    components = _object(document.get("components"))
-    schemas = _object(components.get("schemas"))
-    return _object(schemas.get(reference.removeprefix(prefix)))
-
-
-def _is_tenchi_error_envelope(schema: JsonObject) -> bool:
-    properties = _object(schema.get("properties"))
-    code = _object(properties.get("code"))
-    message = _object(properties.get("message"))
-    details = _object(properties.get("details"))
-    request_id = _object(properties.get("request_id"))
-    required = schema.get("required")
-    if not isinstance(required, Sequence) or isinstance(required, str | bytes):
-        return False
-    required_values = cast(Sequence[object], required)
-    if any(not isinstance(value, str) for value in required_values):
-        return False
-    required_names = set(cast(Sequence[str], required_values))
-    return (
-        set(schema) == {"type", "title", "properties", "required"}
-        and schema.get("type") == "object"
-        and set(properties) == {"code", "message", "details", "request_id"}
-        and code == {"type": "string"}
-        and message == {"type": "string"}
-        and details == {}
-        and request_id == {"type": "string"}
-        and len(required_names) == len(required_values)
-        and required_names == {"code", "message"}
-    )
-
-
-def _is_error_status(status: str) -> bool:
-    return status == "default" or (status.isdigit() and int(status) >= 400)

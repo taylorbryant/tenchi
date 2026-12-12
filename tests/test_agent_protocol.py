@@ -171,11 +171,20 @@ def test_cli_agent_renderers_use_registered_result_contracts() -> None:
     schemas = agent_result_schemas()
     assert set(schemas) == set(AGENT_RESULT_NAMES)
 
-    tree = ast.parse((REPOSITORY_ROOT / "src/tenchi/cli.py").read_text())
+    source = REPOSITORY_ROOT / "src/tenchi"
+    paths = [
+        source / "cli.py",
+        *(
+            path
+            for path in sorted(source.glob("_cli_*.py"))
+            if path.name not in {"_cli_operations.py", "_cli_results.py"}
+        ),
+    ]
+    tree = ast.parse("\n".join(path.read_text() for path in paths))
     renderer = next(
         node
         for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_print_agent_json"
+        if isinstance(node, ast.FunctionDef) and node.name == "print_agent_json"
     )
     rendered_names: set[str] = set()
     json_dump_lines: list[int] = []
@@ -191,14 +200,14 @@ def test_cli_agent_renderers_use_registered_result_contracts() -> None:
         if not (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "_print_agent_json"
+            and node.func.id == "print_agent_json"
         ):
             continue
-        assert node.args, "_print_agent_json calls must identify their result contract"
+        assert node.args, "print_agent_json calls must identify their result contract"
         result_name = node.args[0]
         assert isinstance(result_name, ast.Constant) and isinstance(
             result_name.value, str
-        ), "_print_agent_json result names must be string literals"
+        ), "print_agent_json result names must be string literals"
         rendered_names.add(result_name.value)
 
     assert rendered_names == set(AGENT_RESULT_NAMES)

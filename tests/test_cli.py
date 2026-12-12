@@ -2960,7 +2960,7 @@ def test_make_use_case_requires_existing_feature(
 def test_openapi_prints_document(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import tenchi.cli as cli
+    import tenchi._cli_openapi as cli
 
     monkeypatch.chdir(EXAMPLE_DIR)
     original_openapi_schema = cli.openapi_schema  # pyright: ignore[reportPrivateImportUsage]

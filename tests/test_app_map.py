@@ -5,15 +5,14 @@ import sys
 from pathlib import Path
 
 from app.server.routes import api_routes
-from tenchi._app_map import (
+from tenchi._app_map import map_app, project_app_map
+from tenchi._app_map_models import (
     AppMapEdge,
     AppMapNode,
     AppMapResult,
     AppMapSource,
     AppMapSummary,
     AppMapUnresolvedReference,
-    map_app,
-    project_app_map,
 )
 from tenchi._cli_results import DiagnosticResult
 from tenchi._evaluation_operations import load_evaluation_runner

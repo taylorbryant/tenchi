@@ -12,12 +12,12 @@ from typing import Literal
 from typing_extensions import TypedDict
 
 from . import __version__
-from ._app_map import (
+from ._app_map import map_app
+from ._app_map_models import (
     AppMapResult,
     AppMapSummaryPayload,
     AppMapUnresolvedPayload,
     AppMapUnresolvedReference,
-    map_app,
 )
 from ._change_plans import (
     ChangePlan,
