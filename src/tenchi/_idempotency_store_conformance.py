@@ -287,13 +287,16 @@ async def verify_idempotency_store(
         permanent_namespace, permanent_scope, permanent_key = identity(
             "completed_retention"
         )
+        # Work takes part of the 10-second lease. Replay retention must
+        # begin at completion and survive both reservation-based deadlines.
+        completed_ttl = 20
         expiring = await _required_reservation(
             open_store,
             namespace=expiring_namespace,
             scope=expiring_scope,
             key=expiring_key,
             fingerprint="expiring",
-            completed_ttl=10,
+            completed_ttl=completed_ttl,
         )
         permanent = await _required_reservation(
             open_store,
@@ -303,9 +306,10 @@ async def verify_idempotency_store(
             fingerprint="permanent",
             completed_ttl=None,
         )
+        await advance_clock(advance, 5)
         await _complete(open_store, expiring, result_json=b'"expiring"')
         await _complete(open_store, permanent, result_json=b'"permanent"')
-        await advance_clock(advance, 9.9)
+        await advance_clock(advance, completed_ttl - 0.1)
         require_type(
             await _reserve(
                 open_store,
@@ -313,7 +317,7 @@ async def verify_idempotency_store(
                 scope=expiring_scope,
                 key=expiring_key,
                 fingerprint="expiring",
-                completed_ttl=10,
+                completed_ttl=completed_ttl,
             ),
             IdempotencyReplay,
             "a completed record must remain replayable before its TTL boundary",
@@ -326,7 +330,7 @@ async def verify_idempotency_store(
                 scope=expiring_scope,
                 key=expiring_key,
                 fingerprint="expiring",
-                completed_ttl=10,
+                completed_ttl=completed_ttl,
             ),
             IdempotencyReservation,
             "a completed record must expire at its completed TTL boundary",

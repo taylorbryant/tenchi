@@ -18,7 +18,6 @@ from pydantic import (
     Field,
     PlainSerializer,
     TypeAdapter,
-    ValidationError,
     field_validator,
 )
 from pydantic_core import core_schema
@@ -34,6 +33,7 @@ from tenchi.tools import (
     ToolBinding,
     ToolBindingError,
     ToolGroup,
+    ToolInputError,
     ToolInvocationError,
     ToolManifest,
     ToolNotFoundError,
@@ -468,10 +468,42 @@ async def test_runner_validates_input_before_opening_resources() -> None:
         lifespan=lifespan,
     )
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ToolInputError):
         await runner.call("projects.search", input={"query": ""})
 
     assert events == []
+
+
+@pytest.mark.parametrize("use_json", [True, False])
+async def test_invalid_tool_input_does_not_expose_rejected_values(
+    use_json: bool,
+) -> None:
+    runner = create_tool_runner(
+        tools=tool_group(tool_handler(search_tool(), search)),
+        context_factory=lambda: Context([]),
+    )
+    payload = {"query": "test", "limit": "private-value"}
+    with pytest.raises(ToolInputError) as error:
+        if use_json:
+            await runner.call("projects.search", input_json=json.dumps(payload))
+        else:
+            await runner.call("projects.search", input=payload)
+    assert error.value.name == "projects.search"
+    assert error.value.issues == ({"type": "int_parsing"},)
+    assert "private-value" not in str(error.value)
+    assert error.value.__cause__ is None
+    assert error.value.__context__ is None
+
+
+async def test_tool_input_error_omits_malformed_json() -> None:
+    runner = create_tool_runner(
+        tools=tool_group(tool_handler(search_tool(), search)),
+        context_factory=lambda: Context([]),
+    )
+    with pytest.raises(ToolInputError) as malformed:
+        await runner.call("projects.search", input_json='{"private-field":')
+    assert malformed.value.issues == ({"type": "json_invalid"},)
+    assert "private-field" not in repr(malformed.value)
 
 
 async def test_runner_masks_unexpected_input_validator_failures() -> None:
@@ -757,11 +789,12 @@ async def test_runner_reports_input_misuse_and_unknown_tools() -> None:
         )
     assert await runner.call("system.ping", input={}) == "pong"
     assert await runner.call("system.ping", input_json="{}") == "pong"
-    with pytest.raises(ValidationError):
+    with pytest.raises(ToolInputError):
         await runner.call("system.ping", input=None)
-    with pytest.raises(ValidationError):
+    with pytest.raises(ToolInputError) as unexpected:
         await runner.call("system.ping", input={"unexpected": True})
-    with pytest.raises(ValidationError):
+    assert unexpected.value.issues == ({"type": "extra_forbidden"},)
+    with pytest.raises(ToolInputError):
         await runner.call("system.ping", input_json='{"unexpected": true}')
     assert await runner.call("system.ping") == "pong"
 

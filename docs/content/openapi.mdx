@@ -29,6 +29,13 @@ Pass only the application route group you want documented. Public contracts
 are exempted from global security through the same `contract.public` metadata
 used by authentication hooks.
 
+If a nested model appears in both requests and responses, Tenchi shares its
+component when the schemas agree. A computed field or a custom serializer can
+change the output shape. In that case, OpenAPI uses separate components such
+as `Line-Input` and `Line-Output` and updates the references in parent models.
+Distinct models with conflicting schemas in the same direction still need
+different component names.
+
 ## Discover error behavior
 
 Every error response includes the stable Tenchi envelope and narrows `code` to

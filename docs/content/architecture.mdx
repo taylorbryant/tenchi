@@ -46,6 +46,12 @@ app/
 tests/
 ```
 
+Keep application packages under `app/features/`, `app/shared/`, `app/infra/`,
+or `app/server/`. Doctor reports Python files in other top-level packages,
+including packages without an `__init__.py`. Keep `app/__init__.py` and
+`app/features/__init__.py` empty or follow the dependency rules for shared
+code. Python runs these initializers when importing their submodules.
+
 ## Feature boundary
 
 `contracts.py` owns HTTP declarations. `schemas.py` owns Pydantic models shared

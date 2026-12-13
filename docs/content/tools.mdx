@@ -200,13 +200,20 @@ move_task_tool = tool(
 
 | Failure | Runner behavior |
 | --- | --- |
-| Invalid input | Raises Pydantic `ValidationError` before resources open |
+| Invalid input | Raises `ToolInputError` before resources open |
 | Unknown name | Raises `ToolNotFoundError` |
 | Declared `AppError` | Preserves the declared application error |
 | Undeclared `AppError` | Raises generic `ToolInvocationError` with the original error as its cause |
 | Unexpected exception | Raises the same generic `ToolInvocationError` |
 | Invalid result | Raises `ToolResultError` before context commit |
 | Cancellation | Propagates cancellation through cleanup |
+
+Catch `ToolInputError` from `tenchi.tools` when adapting `ToolRunner.call()`
+to another transport. If you previously caught Pydantic's `ValidationError`,
+update that handler. The exception exposes `name` and `issues`. Each issue
+contains only a type code such as `int_parsing`. Rejected values, field paths,
+and validator messages stay out of the report. Application MCP continues to
+return `invalid_input` for these failures.
 
 The generic invocation error contains the tool name but no exception message,
 details, request, or result.

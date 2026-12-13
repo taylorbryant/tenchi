@@ -119,6 +119,7 @@ _TOOL_REEXPORTS = frozenset(
         "ToolBinding",
         "ToolBindingError",
         "ToolGroup",
+        "ToolInputError",
         "ToolInvocationError",
         "ToolNotFoundError",
         "ToolResultError",
@@ -280,6 +281,7 @@ _RULES: dict[Category, dict[Category, str]] = {
         **{k: f"evaluations {v}" for k, v in _HTTP_RULES.items()},
     },
     "shared": {
+        "feature": "shared code must not depend on features",
         "infra": "shared code must not import infrastructure",
         "server": "shared code must not import server composition",
         "context": "shared code must not import the app context",
@@ -333,7 +335,12 @@ def run_doctor(root: Path) -> list[Finding]:
     for path in _application_python_files(root):
         relative = path.relative_to(root)
         parts = _module_parts(relative)
-        source_category = _classify_module(parts)
+        # These two initializers run on imports from multiple layers.
+        source_category = (
+            "shared"
+            if parts in {("app",), ("app", "features")}
+            else _classify_module(parts)
+        )
         if source_category == "tests":
             continue
 
@@ -403,10 +410,15 @@ def _generated_incomplete_findings(root: Path) -> list[Finding]:
 def _placement_findings(
     relative: Path, parts: tuple[str, ...], category: Category | None
 ) -> list[Finding]:
-    """Flag feature modules the prescribed structure has no place for —
-    otherwise a stray ``helpers.py`` (or a nested feature tree) would
-    silently escape every dependency rule."""
-    if parts[:1] == ("app",) and len(parts) == 2 and relative.name != "__init__.py":
+    """Flag modules and packages that would escape dependency checks."""
+    if (
+        len(parts) >= 2
+        and parts[0] == "app"
+        and (
+            parts[1] not in {"features", "shared", "infra", "server"}
+            or (len(parts) == 2 and relative.name != "__init__.py")
+        )
+    ):
         return [
             Finding(
                 path=relative.as_posix(),
@@ -714,7 +726,7 @@ def _classify_module(parts: tuple[str, ...]) -> Category | None:
         return "server"
     if parts[1:2] == ("shared",):
         return "shared"
-    if parts[1:2] == ("features",) and len(parts) == 3:
+    if parts[1:2] == ("features",) and len(parts) <= 3:
         return "feature"
     if parts[1:2] == ("features",) and len(parts) >= 4:
         return _FEATURE_KINDS.get(parts[3])

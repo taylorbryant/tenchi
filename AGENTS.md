@@ -108,6 +108,8 @@ conversation history. Apply these defaults to implementation and review:
   - `openapi.py` — OpenAPI 3.1 generation (`openapi_schema` is a pure
     function; `openapi_route` serves it and `swagger_ui_route` serves an
     optional interactive UI through Tenchi's own machinery).
+    `_openapi_schemas.py` shares identical components and separates nested
+    input and output schemas when their shapes differ.
   - `compatibility.py` — conservative compatibility analysis for
     Tenchi-generated OpenAPI documents, job-message manifests, application-tool
     manifests, and evaluation-policy manifests.
@@ -266,7 +268,9 @@ example and template:
 - Evaluations bind typed cases to provider-neutral evaluators; they may import
   schemas, ports, policies, and use cases, but never infrastructure, HTTP
   contracts, or server composition. Evaluators return scores and usage only.
-- Shared code never depends on features.
+- Shared code never depends on features. The `app` and `app.features`
+  initializers follow shared code's dependency rules. Doctor flags Python
+  files in unrecognized top-level packages under `app/`.
 - Infrastructure implements ports; it never imports use cases, routes,
   contracts, or server composition.
 - Server composition is the root and may import anything.
@@ -355,6 +359,8 @@ API shape:
   supplied through the application context. The store that protects database
   writes participates in the same transaction; keys are scoped to an actor or
   tenant, and contracts declare both standard idempotency errors.
+  Completed replay retention starts when work completes, independently of
+  the reservation lease. Check both deadlines with `verify_idempotency_store()`.
 - HTTP contracts that implement that guarantee set `idempotency_key=True` and
   declare one required, non-empty string `Idempotency-Key` header. This is
   checked and published to OpenAPI; it never substitutes for
@@ -372,6 +378,9 @@ API shape:
   model-supplied input. Tool declarations list every caller-visible `ErrorDef`;
   undeclared application errors and unexpected exceptions stay behind the
   generic tool invocation failure.
+  Invalid `ToolRunner.call()` input raises `ToolInputError` before resources
+  open. Report only the registered name and validation issue types. Application
+  MCP keeps its `invalid_input` result.
 - Application MCP authenticates both discovery and invocation, rechecks
   per-principal visibility before a call, and denies destructive tools without
   an application-owned approval decision. Discovery and approval never replace

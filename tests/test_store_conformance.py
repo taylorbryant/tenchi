@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from math import ceil
 
 import pytest
@@ -183,6 +184,55 @@ async def test_idempotency_conformance_rejects_too_early_expiry() -> None:
 
     assert excinfo.value.case == "expiration_is_token_fenced"
     assert "before its TTL boundary" in excinfo.value.reason
+
+
+@pytest.mark.parametrize("expiry", ["lease", "reservation_start"])
+async def test_completed_retention_starts_at_completion(expiry: str) -> None:
+    clock = Clock()
+
+    class MisanchoredStore(MemoryIdempotencyStore):
+        async def reserve(
+            self,
+            *,
+            namespace: str,
+            scope: str,
+            key: str,
+            fingerprint: str,
+            completed_ttl: float | None,
+            reservation_ttl: float,
+        ) -> IdempotencyDecision:
+            result = await super().reserve(
+                namespace=namespace,
+                scope=scope,
+                key=key,
+                fingerprint=fingerprint,
+                completed_ttl=completed_ttl,
+                reservation_ttl=reservation_ttl,
+            )
+            if isinstance(result, IdempotencyReservation) and completed_ttl is not None:
+                ttl = reservation_ttl if expiry == "lease" else completed_ttl
+                self.deadline = clock() + ttl
+            return result
+
+        async def complete(
+            self, reservation: IdempotencyReservation, *, result_json: bytes
+        ) -> None:
+            if reservation.completed_ttl is not None:
+                reservation = replace(
+                    reservation, completed_ttl=self.deadline - clock()
+                )
+            await super().complete(reservation, result_json=result_json)
+
+    store = MisanchoredStore(clock=clock)
+
+    @asynccontextmanager
+    async def open_store() -> AsyncGenerator[IdempotencyStore]:
+        yield store
+
+    with pytest.raises(StoreConformanceError) as excinfo:
+        await verify_idempotency_store(open_store, advance=clock.advance)
+    assert excinfo.value.case == "completed_expiration"
+    assert "replayable" in excinfo.value.reason
 
 
 class EarlyResettingRateLimitStore:

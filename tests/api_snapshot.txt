@@ -87,6 +87,7 @@ Tool (re-export of tenchi.tools.Tool)
 ToolBinding (re-export of tenchi.tools.ToolBinding)
 ToolBindingError (re-export of tenchi.tools.ToolBindingError)
 ToolGroup (re-export of tenchi.tools.ToolGroup)
+ToolInputError (re-export of tenchi.tools.ToolInputError)
 ToolInvocationError (re-export of tenchi.tools.ToolInvocationError)
 ToolNotFoundError (re-export of tenchi.tools.ToolNotFoundError)
 ToolResultError (re-export of tenchi.tools.ToolResultError)
@@ -663,6 +664,8 @@ class ToolErrorManifest(dict)
 class ToolGroup
     handlers: tuple[ToolBinding[Any, Any], ...]
     def __init__(self, handlers: 'tuple[ToolBinding[Any, Any], ...]') -> None
+class ToolInputError(TenchiError, ValueError)
+    def __init__(self, name: 'str', issues: 'tuple[dict[str, str], ...]') -> 'None'
 class ToolInvocationError(TenchiError, RuntimeError)
 class ToolManifest(dict)
 class ToolManifestEntry(dict)

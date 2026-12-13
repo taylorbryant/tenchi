@@ -241,7 +241,7 @@ expected application failures.
 | `tenchi.preflight` | `PreflightCheck`, `PreflightGroup`, `PreflightOutcome`, `PreflightReport`, `PreflightStatus`, `PreflightBindingError`, `preflight_check()`, `preflight_group()`, `run_preflight()` |
 | `tenchi.rate_limits` | `RateLimitStore`, `RateLimitPermit`, `RateLimitExceeded`, `RateLimitDecision`, `RateLimitStoreError`, `MemoryRateLimitStore`, `RATE_LIMITED`, `enforce_rate_limit()` |
 | `tenchi.tasks` | `Task`, `TaskGroup`, `TaskRunner`, `TaskBindingError`, `TaskInputError`, `TaskNotFoundError`, `TaskResultError`, `task()`, `task_group()`, `create_task_runner()` |
-| `tenchi.tools` | `TOOL_MANIFEST_VERSION`, `Tool`, `ToolBinding`, `ToolGroup`, `ToolRunner`, `ToolManifest`, `ToolManifestEntry`, `ToolAnnotationManifest`, `ToolErrorManifest`, `ToolBindingError`, `ToolNotFoundError`, `ToolResultError`, `ToolInvocationError`, `tool()`, `tool_handler()`, `tool_group()`, `create_tool_runner()`, `tool_manifest()` |
+| `tenchi.tools` | `TOOL_MANIFEST_VERSION`, `Tool`, `ToolBinding`, `ToolGroup`, `ToolRunner`, `ToolManifest`, `ToolManifestEntry`, `ToolAnnotationManifest`, `ToolErrorManifest`, `ToolBindingError`, `ToolInputError`, `ToolNotFoundError`, `ToolResultError`, `ToolInvocationError`, `tool()`, `tool_handler()`, `tool_group()`, `create_tool_runner()`, `tool_manifest()` |
 | `tenchi.webhooks` | `Webhook`, `WebhookRequest`, `WebhookVerifier`, `WebhookBindingError`, `webhook()` |
 | `tenchi.client` | `Client`, `ClientResponse`, `ClientOutcome`, `ClientObserver`, `ClientAttemptOutcome`, `ClientAttemptObserver`, `UnexpectedResponseError` |
 | `tenchi.retries` | `RetryPolicy`, `RetryTimeoutError`, `retry_policy()` |
@@ -385,6 +385,7 @@ from tenchi import (
     ToolBinding,
     ToolBindingError,
     ToolGroup,
+    ToolInputError,
     ToolInvocationError,
     ToolNotFoundError,
     ToolResultError,

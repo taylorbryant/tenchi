@@ -78,7 +78,9 @@ async def verify_idempotency_store(
     """Verify the required idempotency-store state machine.
 
     The factory must open independently usable scopes over shared storage, and
-    ``advance`` must move the deterministic clock used by those scopes.
+    ``advance`` must move the deterministic clock used by those scopes. The
+    checks advance time during work to verify that successful replay retention
+    starts at completion and can outlast the reservation lease.
     """
     await _verify_idempotency_store(open_store, advance=advance)
 
