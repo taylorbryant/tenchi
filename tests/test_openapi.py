@@ -958,6 +958,148 @@ def test_declared_error_headers_are_deduplicated_case_insensitively() -> None:
     }
 
 
+def test_nested_models_split_only_when_input_and_output_differ() -> None:
+    class Line(BaseModel):
+        price: int
+
+        @computed_field
+        @property
+        def total(self) -> int:
+            return 2 * self.price
+
+    class Order(BaseModel):
+        line: Line
+        item: Item
+
+    async def submit(request: list[Order], context: Context) -> list[Order]:
+        return request
+
+    async def read(context: Context) -> list[Order]:
+        return []
+
+    write_route = route(
+        contract(
+            method="POST", path="/orders", request=list[Order], response=list[Order]
+        ),
+        submit,
+    )
+    read_route = route(
+        contract(method="GET", path="/orders", response=list[Order]), read
+    )
+    group = route_group(read_route, write_route)
+    document = openapi_schema(group, title="Orders", version="1")
+    validate(document)
+    assert document == openapi_schema(
+        route_group(write_route, read_route), title="Orders", version="1"
+    )
+
+    operation = document["paths"]["/orders"]["post"]
+    request = operation["requestBody"]["content"]["application/json"]["schema"]
+    response = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    components = document["components"]["schemas"]
+    for schema, mode in [(request, "Input"), (response, "Output")]:
+        assert schema["items"] == {"$ref": f"#/components/schemas/Order-{mode}"}
+        fields = components[f"Order-{mode}"]["properties"]
+        assert fields["line"] == {"$ref": f"#/components/schemas/Line-{mode}"}
+        assert fields["item"] == {"$ref": "#/components/schemas/Item"}
+    assert "total" not in components["Line-Input"]["properties"]
+    assert components["Line-Output"]["properties"]["total"]["readOnly"] is True
+
+
+def test_excluded_nested_field_still_splits_parent_components() -> None:
+    class Line(BaseModel):
+        price: int
+
+        @computed_field
+        @property
+        def total(self) -> int:
+            return 2 * self.price
+
+    class Parent(BaseModel):
+        line: Line | None = Field(default=None, exclude=True)
+
+    async def submit(request: Parent, context: Context) -> list[Parent]:
+        return [request]
+
+    async def lines(context: Context) -> list[Line]:
+        return []
+
+    write = route(
+        contract(method="POST", path="/parents", request=Parent, response=list[Parent]),
+        submit,
+    )
+    read = route(contract(method="GET", path="/lines", response=list[Line]), lines)
+    document = openapi_schema(
+        route_group(make_group(), write, read), title="Orders", version="1"
+    )
+    validate(document)
+    assert document == openapi_schema(
+        route_group(read, write, make_group()), title="Orders", version="1"
+    )
+    assert document["paths"]["/items"] == make_document()["paths"]["/items"]
+
+    operation = document["paths"]["/parents"]["post"]
+    request = operation["requestBody"]["content"]["application/json"]["schema"]
+    response = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    assert request == {"$ref": "#/components/schemas/Parent-Input"}
+    assert response["items"] == {"$ref": "#/components/schemas/Parent-Output"}
+    media = document["paths"]["/lines"]["get"]["responses"]["200"]["content"]
+    assert media["application/json"]["schema"]["items"] == {
+        "$ref": "#/components/schemas/Line-Output"
+    }
+    components = document["components"]["schemas"]
+    line = components["Parent-Input"]["properties"]["line"]
+    assert {"$ref": "#/components/schemas/Line-Input"} in line["anyOf"]
+    assert "line" not in components["Parent-Output"]["properties"]
+    assert "total" not in components["Line-Input"]["properties"]
+    assert components["Line-Output"]["properties"]["total"]["readOnly"] is True
+
+
+def test_openapi_separates_nested_serializer_schemas_across_routes() -> None:
+    class Measurement(BaseModel):
+        value: int
+
+        @field_serializer("value")
+        def as_text(self, value: int) -> str:
+            return str(value)
+
+    class Reading(BaseModel):
+        data: Measurement
+
+    async def submit(request: Reading, context: Context) -> None:
+        pass
+
+    async def read(context: Context) -> Reading:
+        return Reading(data=Measurement(value=3))
+
+    group = route_group(
+        route(
+            contract(method="POST", path="/readings", request=Reading, status=204),
+            submit,
+        ),
+        route(
+            contract(
+                method="GET",
+                path="/readings",
+                response=Reading,
+                response_examples={"sample": Reading(data=Measurement(value=3))},
+            ),
+            read,
+        ),
+    )
+    document = openapi_schema(group, title="Readings", version="1")
+    validate(document)
+    components = document["components"]["schemas"]
+    input_field = components["Measurement-Input"]["properties"]["value"]
+    output_field = components["Measurement-Output"]["properties"]["value"]
+    assert input_field["type"] == "integer"
+    assert output_field["type"] == "string"
+    media = document["paths"]["/readings"]["get"]["responses"]["200"]["content"]
+    assert media["application/json"]["examples"]["sample"]["value"] == {
+        "data": {"value": "3"}
+    }
+
+
 def test_conflicting_component_names_are_rejected() -> None:
     class First(BaseModel):
         a: int

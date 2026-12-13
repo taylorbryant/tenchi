@@ -15,9 +15,10 @@ from tenchi.server import RequestInfo
 def require_api_key(info: RequestInfo, context: AppContext) -> None:
     """Reject requests that lack the configured API key.
 
-    Disabled when ``TODOS_API_KEY`` is unset, so local quickstarts stay
-    open. The OpenAPI document and health route stay public either way,
-    exempted by explicit contract metadata.
+    Set ``TODOS_API_KEY`` to an ASCII key to enable this check. Non-ASCII
+    keys are rejected. Leave it unset for an open local quickstart.
+    Explicit contract metadata keeps the OpenAPI document and health
+    route public either way.
     """
     expected = os.environ.get("TODOS_API_KEY")
     if expected is None:
@@ -26,5 +27,9 @@ def require_api_key(info: RequestInfo, context: AppContext) -> None:
         return
     provided = info.headers.get("x-api-key", "")
     # Constant-time comparison: a plain != leaks key prefixes via timing.
-    if not hmac.compare_digest(provided, expected):
+    if (
+        not provided.isascii()
+        or not expected.isascii()
+        or not hmac.compare_digest(provided, expected)
+    ):
         raise AppError(unauthorized)

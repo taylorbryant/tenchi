@@ -419,6 +419,46 @@ def test_feature_package_initializer_cannot_import_infrastructure(
     )
 
 
+@pytest.mark.parametrize(
+    ("path", "statement"),
+    [
+        ("app/__init__.py", "from .infra import port_wiring"),
+        ("app/__init__.py", "from app.server import asgi"),
+        ("app/__init__.py", "from app import features"),
+        ("app/features/__init__.py", "from tenchi import ToolInputError"),
+        ("app/features/__init__.py", "from ..server import context"),
+        ("app/features/__init__.py", "from . import todos"),
+        ("app/shared/__init__.py", "import app.features.todos"),
+    ],
+)
+def test_initializers_cannot_introduce_layer_dependencies(
+    app_root: Path, path: str, statement: str
+) -> None:
+    (app_root / path).write_text(statement + "\n", encoding="utf-8")
+    assert any(
+        finding.path == path
+        and finding.line == 1
+        and finding.code == "TENCHI_DOCTOR_FORBIDDEN_IMPORT"
+        for finding in run_doctor(app_root)
+    )
+
+
+def test_unknown_packages_are_reported_even_without_initializers(
+    app_root: Path,
+) -> None:
+    files = ["app/lib/__init__.py", "app/lib/deep/util.py", "app/other/helpers.py"]
+    for relative in files:
+        path = app_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("import app.server.asgi\n", encoding="utf-8")
+
+    assert [
+        finding.path
+        for finding in run_doctor(app_root)
+        if finding.code == "TENCHI_DOCTOR_UNRECOGNIZED_APP_MODULE"
+    ] == files
+
+
 def test_top_level_application_modules_are_rejected(app_root: Path) -> None:
     (app_root / "app/helpers.py").write_text(
         "import app.infra.port_wiring\n",

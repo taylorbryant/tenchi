@@ -122,6 +122,9 @@ asynchronous.
 
 `verify_idempotency_store()` checks the reservation, replay, conflict,
 expiration, token-fencing, identity-isolation, and concurrent-winner rules.
+It advances the clock while work is in progress and uses a longer retention
+period than the reservation lease. A completed result must remain replayable
+for the full retention period measured from completion.
 Use `verify_rate_limit_store()` with the same factory shape for fixed-window
 capacity, rejected costs, reset boundaries, policy changes, isolation, and
 concurrent admission. Failures raise `StoreConformanceError` with the store

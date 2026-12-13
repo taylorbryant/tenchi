@@ -232,7 +232,9 @@ edits.
   Shared lifespan/context wiring lives in `runtime.py`; `context.py`,
   `routes.py`, and `asgi.py` are required, and the other server modules exist
   only for capabilities the application has adopted.
-- `app/shared/` never imports features.
+- Keep application modules under `features/`, `shared/`, `infra/`, or `server/`.
+  Keep `app/__init__.py` and `app/features/__init__.py` free of feature,
+  infrastructure, and server imports. They follow the same rules as `app/shared/`.
 
 Authentication belongs in boundary hooks. Authorization belongs in use cases
 and pure policy functions. Declare every expected `AppError` on its contract or
@@ -250,7 +252,9 @@ Contracts marked `webhook=True` require an exact-body verifier binding in
 context and become generic 500s, never request-validation 422s.
 Application tools receive identity through context
 wiring, never model-supplied input, and their safety annotations never
-authorize a call. Evaluators return only normalized scores and usage; keep
+authorize a call. Catch `ToolInputError` for invalid `ToolRunner.call()` input.
+Use its issue types for diagnostics without logging the input.
+Evaluators return only normalized scores and usage. Keep
 `tenchi eval run` separate from deterministic checks because it may call
 providers and incur cost.
 
@@ -1332,7 +1336,8 @@ _MAKE_FEATURE_TOOLS = '''\
 """Machine-facing tools for the __FEATURE__ feature.
 
 Bind selected use cases with tool_handler(declaration, use_case), then compose
-this group in app/server/tools.py.
+this group in app/server/tools.py. Direct callers catch ToolInputError for
+invalid input before the application opens resources.
 """
 
 from tenchi.tools import tool_group

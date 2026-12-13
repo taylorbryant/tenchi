@@ -50,6 +50,24 @@ async def test_missing_key_is_rejected_when_configured(
     assert response.json()["code"] == "UNAUTHORIZED"
 
 
+@pytest.mark.parametrize(
+    ("configured", "provided"),
+    [("sekrit", b"wr\xf6ng"), ("sëkrit", b"sekrit")],
+)
+async def test_non_ascii_key_returns_declared_unauthorized(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    configured: str,
+    provided: bytes,
+) -> None:
+    monkeypatch.setenv("TODOS_API_KEY", configured)
+    response = await client.get("/todos", headers={b"x-api-key": provided})
+
+    assert response.status_code == 401
+    assert response.headers["x-tenchi-error-source"] == "app"
+    assert response.json()["code"] == "UNAUTHORIZED"
+
+
 async def test_valid_key_is_accepted(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

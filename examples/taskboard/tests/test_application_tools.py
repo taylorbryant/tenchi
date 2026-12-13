@@ -13,7 +13,7 @@ from app.server.mcp import create_user_mcp_server
 from app.server.tools import create_user_tool_runner, tools
 from app.shared.users import User
 from tenchi.errors import AppError
-from tenchi.tools import tool_manifest
+from tenchi.tools import ToolInputError, tool_manifest
 
 ALICE = User(id="alice", name="Alice")
 BOB = User(id="bob", name="Bob")
@@ -63,6 +63,27 @@ def test_registered_tool_manifest_is_deterministic_and_safe_by_default() -> None
         "TASK_NOT_FOUND",
         "UNAUTHORIZED",
     }
+
+
+async def test_invalid_move_does_not_open_the_database_or_echo_input(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "taskboard.db"
+    runner = create_user_tool_runner(database_path=str(database), user=ALICE)
+    with pytest.raises(ToolInputError) as error:
+        await runner.call(
+            "tasks.move",
+            input={
+                "task_id": "task-1",
+                "status": "done",
+                "expected_version": "private-value",
+                "idempotency_key": "move-1",
+            },
+        )
+    assert error.value.name == "tasks.move"
+    assert error.value.issues == ({"type": "int_parsing"},)
+    assert "private-value" not in str(error.value)
+    assert not database.exists()
 
 
 async def test_authenticated_tools_search_move_replay_and_enforce_quota(

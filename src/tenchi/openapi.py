@@ -24,6 +24,7 @@ from jsonschema.protocols import Validator
 from pydantic import TypeAdapter
 
 from . import errors as tenchi_errors
+from ._openapi_schemas import OpenApiSchemas, collect_schemas
 from ._response_validation import validate_response_aliases
 from .contracts import (
     _IDEMPOTENCY_KEY_HEADER,  # pyright: ignore[reportPrivateUsage]
@@ -101,18 +102,19 @@ def openapi_schema(
     """
     _validate_document_metadata(title=title, version=version, description=description)
     security_schemes = _validated_security(security)
-    components: dict[str, Any] = {}
     paths: dict[str, dict[str, Any]] = {}
     operation_ids: dict[str, int] = {}
     error_schemas: list[dict[str, Any]] = []
     _validate_route_identities(routes, label="openapi_schema")
+    schemas = collect_schemas(routes)
+    components = schemas.components
 
     for item in routes:
         declared = item.contract
         document_path = _document_path(declared.path)
         operations = paths.setdefault(document_path, {})
         try:
-            operation = _operation(item, components, operation_ids, error_schemas)
+            operation = _operation(item, schemas, operation_ids, error_schemas)
         except ConfigurationError:
             raise
         except Exception as exc:
@@ -414,7 +416,7 @@ def _validated_security(value: object) -> dict[str, dict[str, Any]] | None:
 
 def _operation(
     item: Route,
-    components: dict[str, Any],
+    schemas: OpenApiSchemas,
     operation_ids: dict[str, int],
     error_schemas: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -445,15 +447,15 @@ def _operation(
 
     parameters: list[dict[str, Any]] = []
     if declared.params is not None:
-        parameters.extend(_parameters(declared.params, "path", components))
+        parameters.extend(_parameters(declared.params, "path", schemas))
     if declared.query is not None:
-        parameters.extend(_parameters(declared.query, "query", components))
+        parameters.extend(_parameters(declared.query, "query", schemas))
     if declared.headers is not None:
         parameters.extend(
             _parameters(
                 declared.headers,
                 "header",
-                components,
+                schemas,
                 require_idempotency_key=declared.idempotency_key,
             )
         )
@@ -461,18 +463,14 @@ def _operation(
         operation["parameters"] = parameters
 
     if declared.request is not None:
-        request_schema = _json_schema(
-            declared.request,
-            components,
-            mode="validation",
-        )
+        request_schema = schemas.input(declared.request)
         request_media: dict[str, Any] = {"schema": request_schema}
         if declared.request_examples:
             request_media["examples"] = _serialized_examples(
                 declared.request,
                 declared.request_examples,
                 schema=request_schema,
-                components=components,
+                components=schemas.components,
                 label=f"route {declared.name!r} request",
             )
         operation["requestBody"] = {
@@ -480,13 +478,13 @@ def _operation(
             "content": {declared.request_media_type: request_media},
         }
 
-    operation["responses"] = _responses(declared, components, error_schemas)
+    operation["responses"] = _responses(declared, schemas, error_schemas)
     return operation
 
 
 def _responses(
     declared: Contract[Any, Any],
-    components: dict[str, Any],
+    schemas: OpenApiSchemas,
     error_schemas: list[dict[str, Any]],
 ) -> dict[str, Any]:
     responses: dict[str, Any] = {}
@@ -495,11 +493,11 @@ def _responses(
         for definition in declared.responses:
             responses[str(definition.status)] = _successful_response(
                 declared,
-                components,
+                schemas,
                 definition=definition,
             )
     else:
-        responses[str(declared.status)] = _successful_response(declared, components)
+        responses[str(declared.status)] = _successful_response(declared, schemas)
 
     errors_by_status: dict[int, list[ErrorDef]] = {}
     sources_by_status: dict[int, set[str]] = {}
@@ -549,7 +547,7 @@ def _responses(
 
 def _successful_response(
     declared: Contract[Any, Any],
-    components: dict[str, Any],
+    schemas: OpenApiSchemas,
     *,
     definition: ResponseDef[Any, Any] | None = None,
 ) -> dict[str, Any]:
@@ -573,11 +571,7 @@ def _successful_response(
             TypeAdapter[Any](cast(Any, response_type)),
             label=f"openapi: route {declared.name!r} response",
         )
-        response_schema = _json_schema(
-            response_type,
-            components,
-            mode="serialization",
-        )
+        response_schema = schemas.output(response_type)
         response_media: dict[str, Any] = {"schema": response_schema}
         examples = (
             definition.examples
@@ -592,13 +586,13 @@ def _successful_response(
                 response_type,
                 examples,
                 schema=response_schema,
-                components=components,
+                components=schemas.components,
                 label=(f"route {declared.name!r} response status {response_status}"),
             )
         response["content"] = {media_type: response_media}
     headers = _successful_response_headers(
         declared,
-        components,
+        schemas,
         response_headers=response_headers,
     )
     if headers:
@@ -608,14 +602,14 @@ def _successful_response(
 
 def _successful_response_headers(
     declared: Contract[Any, Any],
-    components: dict[str, Any],
+    schemas: OpenApiSchemas,
     *,
     response_headers: Any,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
     if response_headers is not None:
-        schema = _json_schema(response_headers, components, mode="serialization")
-        object_schema = _resolved_object_schema(schema, components)
+        schema = schemas.output(response_headers)
+        object_schema = _resolved_object_schema(schema, schemas.components)
         if object_schema is None:
             type_name = getattr(response_headers, "__name__", repr(response_headers))
             raise ConfigurationError(
@@ -624,7 +618,7 @@ def _successful_response_headers(
         fields = _response_header_fields(
             object_schema,
             label=f"openapi: route {declared.name!r} response_headers",
-            reference_root={"components": {"schemas": components}},
+            reference_root={"components": {"schemas": schemas.components}},
             validation_schema=TypeAdapter(response_headers).json_schema(
                 mode="validation", by_alias=True
             ),
@@ -716,21 +710,17 @@ def _error_component_name(components: dict[str, Any]) -> str:
 def _parameters(
     annotation: Any,
     location: str,
-    components: dict[str, Any],
+    schemas: OpenApiSchemas,
     *,
     require_idempotency_key: bool = False,
 ) -> list[dict[str, Any]]:
     type_name = getattr(annotation, "__name__", repr(annotation))
-    serialization_schema: dict[str, Any] | None = None
-    serialization_components: dict[str, Any] = {}
+    schema = schemas.input(annotation)
+    components = schemas.components
     try:
-        schema = _json_schema(annotation, components, mode="validation")
-        if location in {"path", "query", "header"}:
-            serialization_schema = _json_schema(
-                annotation,
-                serialization_components,
-                mode="serialization",
-            )
+        serialization_schema = TypeAdapter(annotation).json_schema(
+            mode="serialization", by_alias=True
+        )
     except ConfigurationError:
         raise
     except Exception as exc:
@@ -743,42 +733,18 @@ def _parameters(
         raise ConfigurationError(
             f"openapi: {location} input type {type_name} must be object-shaped"
         )
-    raw_properties = object_schema.get("properties", {})
-    if not isinstance(raw_properties, Mapping):
-        raise ConfigurationError(
-            f"openapi: {location} input must describe object-shaped input"
-        )
-    fields = (
-        _request_parameter_fields(
-            {**schema, "components": {"schemas": components}},
-            location=location,
-            label=f"openapi: {location} input",
-            serialization_schema=(
-                {
-                    **serialization_schema,
-                    "components": {"schemas": serialization_components},
-                }
-                if serialization_schema is not None
-                else None
-            ),
-        )
-        if location in {"path", "query", "header"}
-        else tuple(
-            (name, property_schema)
-            for name, property_schema in cast(
-                Mapping[str, Mapping[str, Any]], raw_properties
-            ).items()
-        )
+    validation_schema = {**schema, "components": {"schemas": components}}
+    fields = _request_parameter_fields(
+        validation_schema,
+        location=location,
+        label=f"openapi: {location} input",
+        serialization_schema=serialization_schema,
     )
     if require_idempotency_key:
-        assert serialization_schema is not None
         _validate_idempotency_key_header(
-            {**schema, "components": {"schemas": components}},
+            validation_schema,
             label=f"openapi: {location} input type {type_name}",
-            serialization_schema={
-                **serialization_schema,
-                "components": {"schemas": serialization_components},
-            },
+            serialization_schema=serialization_schema,
         )
     required = set(object_schema.get("required", []))
     parameters: list[dict[str, Any]] = []
@@ -844,32 +810,6 @@ def _resolved_object_schema(
         if isinstance(component, Mapping):
             object_schema = _object_schema(cast(Mapping[str, Any], component))
     return object_schema
-
-
-def _json_schema(
-    annotation: Any,
-    components: dict[str, Any],
-    *,
-    mode: str,
-) -> dict[str, Any]:
-    schema = TypeAdapter(annotation).json_schema(
-        mode="serialization" if mode == "serialization" else "validation",
-        by_alias=True,
-        ref_template="#/components/schemas/{model}",
-    )
-    for name, definition in schema.pop("$defs", {}).items():
-        existing = components.get(name)
-        if existing is not None and existing != definition:
-            # Same component name, different schema: either two distinct
-            # models share a class name, or one model's validation and
-            # serialization schemas diverge (computed fields, validation
-            # aliases). Refusing beats silently documenting the wrong one.
-            raise ConfigurationError(
-                f"openapi: conflicting schemas for component {name!r}; "
-                "rename one of the models so both can be documented"
-            )
-        components.setdefault(name, definition)
-    return schema
 
 
 def _unique_operation_id(item: Route, operation_ids: dict[str, int]) -> str:

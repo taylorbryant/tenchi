@@ -38,6 +38,7 @@ from jsonschema.protocols import Validator
 from pydantic import ConfigDict, TypeAdapter, ValidationError, with_config
 from typing_extensions import TypedDict, TypeForm
 
+from ._validation import payload_safe_validation_issues
 from .errors import (
     AppError,
     ConfigurationError,
@@ -76,6 +77,15 @@ class ToolBindingError(ConfigurationError, TypeError):
 
 class ToolNotFoundError(TenchiError, LookupError):
     """No registered tool has the requested stable name."""
+
+
+class ToolInputError(TenchiError, ValueError):
+    """Invalid tool input with issue types safe to report to the caller."""
+
+    def __init__(self, name: str, issues: tuple[dict[str, str], ...]) -> None:
+        super().__init__(f"input for tool {name!r} is invalid")
+        self.name = name
+        self.issues = issues
 
 
 class ToolResultError(TenchiError, TypeError):
@@ -477,7 +487,9 @@ class ToolRunner:
         input: Any = _UNSET,
         input_json: bytes | str | None = None,
     ) -> Any:
-        """Invoke one named tool and return its validated Python result."""
+        """Invoke a named tool, raising ToolInputError before opening resources
+        if input validation fails.
+        """
         validated, _ = await self._call(
             name,
             input=input,
@@ -504,12 +516,17 @@ class ToolRunner:
                 input=input,
                 input_json=input_json,
             )
-        except (KeyboardInterrupt, _ToolCallUsageError, ValidationError):
+        except (KeyboardInterrupt, _ToolCallUsageError):
             raise
+        except ValidationError as exc:
+            issues = payload_safe_validation_issues(exc)
         except Exception as exc:
             raise ToolInvocationError(f"tool {name!r} failed") from exc
+        else:
+            return await self._invoke(selected, kwargs)
 
-        return await self._invoke(selected, kwargs)
+        # Raise outside the handler so __context__ cannot retain the raw input.
+        raise ToolInputError(selected.tool.name, issues)
 
     async def _call_prepared_serialized(
         self,
@@ -1052,6 +1069,7 @@ __all__ = [
     "ToolBindingError",
     "ToolErrorManifest",
     "ToolGroup",
+    "ToolInputError",
     "ToolInvocationError",
     "ToolManifest",
     "ToolManifestEntry",

@@ -7,16 +7,32 @@ versions may change the public API.
 
 ## [Unreleased]
 
+### Added
+
+- `tenchi.ToolInputError` exposes the registered tool name and a tuple of
+  validation issue types without rejected values, field paths, or messages.
+
 ### Changed
 
+- Callers of `ToolRunner.call()` should catch `ToolInputError` in place of
+  Pydantic's `ValidationError` for invalid input. Application MCP still
+  returns its existing `invalid_input` result.
 - Split CLI parsing and output, application map discovery and runtime binding,
   HTTP validation, and compatibility helpers into smaller internal modules.
-  The public API and structured result formats are unchanged.
+  This internal split preserves the structured result formats.
 - Generated projects explicitly treat `app` as first-party for import sorting,
   including imports of optional modules before their creation.
 
 ### Fixed
 
+- OpenAPI generation separates input and output components when a shared
+  nested model serializes differently, even if a parent excludes that field
+  from its response. Identical schemas continue to share a component.
+- `verify_idempotency_store()` detects completed records that expire with the
+  reservation lease or start their retention period before work completes.
+- `tenchi doctor` checks imports in the `app` and `app.features` initializers
+  and reports Python files in unrecognized top-level application packages.
+- The todos example returns the declared 401 for non-ASCII API keys.
 - Require Pydantic 2.10 and typing-extensions 4.13 or newer. Earlier releases
   could fail while importing Tenchi or binding a route. CI installs the wheel
   at exact runtime minimums on Python 3.12 and exercises a typed create and read.

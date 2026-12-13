@@ -82,6 +82,10 @@ from `verify`, and source links must resolve inside the application root.
 The pytest step clears inherited `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and
 `PYTHONPATH`; configure test selection, plugins, and import paths in the project.
 
+Keep Python modules under `app/features`, `app/shared`, `app/infra`, or
+`app/server`. Doctor checks `app/__init__.py` and `app/features/__init__.py`
+against the same dependency rules as shared code.
+
 Generated CI verifies pull requests against their base commit and pushes to
 `main` against the commit before the push. Only the first push, which has no
 historical baseline, runs local checks alone with an explicit notice.
@@ -171,7 +175,9 @@ routes = route_group(
 `route()` checks the function signature during application composition. At
 runtime, Tenchi validates input before the use case and validates its result
 before the request scope commits. The same contract can also drive OpenAPI and
-the typed Python client. Both reject non-finite request numbers. Use matching
+the typed Python client. OpenAPI separates input and output components when a
+nested model has different validation and serialization schemas. The server
+and client reject non-finite request numbers. Use matching
 parameter types for Starlette's `int`, `float`, and `uuid` path converters.
 
 JSON responses are checked against their published schema and read back through
@@ -185,6 +191,9 @@ operation through persistence and tests.
 
 Continue with [Secure the todos API](https://tenchi.io/secure-todos) to add
 authentication, owner-scoped storage, and tests for cross-user isolation.
+The [todos example](https://github.com/taylorbryant/tenchi/blob/main/examples/todos/app/server/hooks.py)
+also demonstrates a simple API key check. Set `TODOS_API_KEY` to an ASCII key
+to enable it. Non-ASCII keys return the declared 401 response.
 
 ## Add capabilities when you need them
 
@@ -202,10 +211,13 @@ The core model stays the same as the application grows:
 - Add [idempotency](https://tenchi.io/idempotency),
   [observability](https://tenchi.io/observability), and
   [deployment checks](https://tenchi.io/production) when preparing to ship.
+  `verify_idempotency_store()` checks that replay retention starts at
+  completion, even when work takes part of the reservation lease.
 - Expose selected use cases as [application tools](https://tenchi.io/tools),
   serve them through [application MCP](https://tenchi.io/tool-mcp), or add
   [evaluations](https://tenchi.io/evaluations) when the application runs AI
-  behavior.
+  behavior. Direct callers of `ToolRunner.call()` can catch `ToolInputError`
+  and report the tool name and issue types without logging rejected input.
 
 Adopt these runtime capabilities individually. Select optional feature modules
 with `tenchi make feature invoices --with jobs --with tools`. Preview tools
