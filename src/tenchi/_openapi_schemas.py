@@ -93,24 +93,35 @@ def collect_schemas(routes: RouteGroup) -> OpenApiSchemas:
     if not conflicts:
         return OpenApiSchemas(roots, inputs | outputs)
 
-    # Let Pydantic name divergent definitions and their referring parents
-    # together. Unrelated routes keep their original schemas and references.
-    components: dict[str, _Schema] = {}
+    # Joint generation can promote an inline parent to a named component.
+    # Its other mode may exclude the conflicting child entirely. Bring those
+    # boundaries into the same allocation until no new names collide.
     affected: list[tuple[int, JsonSchemaMode, TypeAdapter[Any]]] = []
-    for key, children in definitions.items():
-        if conflicts.isdisjoint(children):
-            _merge(components, children)
-        else:
-            affected.append((*key, adapters[key]))
-    try:
-        joint, document = TypeAdapter.json_schemas(
-            affected, by_alias=True, ref_template=_REF_TEMPLATE
-        )
-    except Exception as exc:
-        names = ", ".join(sorted(conflicts))
-        raise ConfigurationError(
-            f"openapi: cannot separate input and output schemas for {names}: {exc}"
-        ) from exc
-    _merge(components, document.get("$defs", {}))
+    while True:
+        for key, children in list(definitions.items()):
+            if not conflicts.isdisjoint(children):
+                affected.append((*key, adapters[key]))
+                del definitions[key]
+        try:
+            joint, document = TypeAdapter.json_schemas(
+                affected, by_alias=True, ref_template=_REF_TEMPLATE
+            )
+        except Exception as exc:
+            names = ", ".join(sorted(conflicts))
+            raise ConfigurationError(
+                f"openapi: cannot separate input and output schemas for {names}: {exc}"
+            ) from exc
+        components: dict[str, _Schema] = document.get("$defs", {})
+        conflicts = {
+            name
+            for children in definitions.values()
+            for name, child in children.items()
+            if name in components and components[name] != child
+        }
+        if not conflicts:
+            break
+
+    for children in definitions.values():
+        _merge(components, children)
     roots.update(joint)
     return OpenApiSchemas(roots, components)

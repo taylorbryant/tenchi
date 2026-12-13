@@ -26,8 +26,8 @@ versions may change the public API.
 ### Fixed
 
 - OpenAPI generation separates input and output components when a shared
-  nested model serializes differently, including computed fields. Identical
-  schemas continue to share a component.
+  nested model serializes differently, even if a parent excludes that field
+  from its response. Identical schemas continue to share a component.
 - `verify_idempotency_store()` detects completed records that expire with the
   reservation lease or start their retention period before work completes.
 - `tenchi doctor` checks imports in the `app` and `app.features` initializers

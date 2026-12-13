@@ -33,6 +33,8 @@ If a nested model appears in both requests and responses, Tenchi shares its
 component when the schemas agree. A computed field or a custom serializer can
 change the output shape. In that case, OpenAPI uses separate components such
 as `Line-Input` and `Line-Output` and updates the references in parent models.
+If a parent accepts a nested field but excludes it from responses, its output
+schema omits that field even when another route returns the nested model.
 Distinct models with conflicting schemas in the same direction still need
 different component names.
 

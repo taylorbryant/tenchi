@@ -1006,6 +1006,55 @@ def test_nested_models_split_only_when_input_and_output_differ() -> None:
     assert components["Line-Output"]["properties"]["total"]["readOnly"] is True
 
 
+def test_excluded_nested_field_still_splits_parent_components() -> None:
+    class Line(BaseModel):
+        price: int
+
+        @computed_field
+        @property
+        def total(self) -> int:
+            return 2 * self.price
+
+    class Parent(BaseModel):
+        line: Line | None = Field(default=None, exclude=True)
+
+    async def submit(request: Parent, context: Context) -> list[Parent]:
+        return [request]
+
+    async def lines(context: Context) -> list[Line]:
+        return []
+
+    write = route(
+        contract(method="POST", path="/parents", request=Parent, response=list[Parent]),
+        submit,
+    )
+    read = route(contract(method="GET", path="/lines", response=list[Line]), lines)
+    document = openapi_schema(
+        route_group(make_group(), write, read), title="Orders", version="1"
+    )
+    validate(document)
+    assert document == openapi_schema(
+        route_group(read, write, make_group()), title="Orders", version="1"
+    )
+    assert document["paths"]["/items"] == make_document()["paths"]["/items"]
+
+    operation = document["paths"]["/parents"]["post"]
+    request = operation["requestBody"]["content"]["application/json"]["schema"]
+    response = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    assert request == {"$ref": "#/components/schemas/Parent-Input"}
+    assert response["items"] == {"$ref": "#/components/schemas/Parent-Output"}
+    media = document["paths"]["/lines"]["get"]["responses"]["200"]["content"]
+    assert media["application/json"]["schema"]["items"] == {
+        "$ref": "#/components/schemas/Line-Output"
+    }
+    components = document["components"]["schemas"]
+    line = components["Parent-Input"]["properties"]["line"]
+    assert {"$ref": "#/components/schemas/Line-Input"} in line["anyOf"]
+    assert "line" not in components["Parent-Output"]["properties"]
+    assert "total" not in components["Line-Input"]["properties"]
+    assert components["Line-Output"]["properties"]["total"]["readOnly"] is True
+
+
 def test_openapi_separates_nested_serializer_schemas_across_routes() -> None:
     class Measurement(BaseModel):
         value: int
