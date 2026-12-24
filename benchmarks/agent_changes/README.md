@@ -21,6 +21,9 @@ The task digest covers the starting configuration, fixtures, hidden tests,
 evaluator, and current framework source. Changes produce a new benchmark
 identity. Task format version 3 keeps the version 1 result protocol.
 
+See the [jobs and tools walkthrough](adoption.md) for measured setup and
+evaluation times from scripted replays, along with limits on interpreting them.
+
 ## Choose a task
 
 | Minimal starter | Full starter | What to compare |
