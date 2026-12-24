@@ -127,7 +127,8 @@ conversation history. Apply these defaults to implementation and review:
   - `cli.py` dispatches commands. `_cli_parser.py` defines the arguments,
     `_cli_output.py` renders validated results, and `_cli_manifests.py`,
     `_cli_evaluations.py`, and `_cli_openapi.py` handle their CLI commands.
-    `scaffold.py` holds the application and generator templates.
+    `scaffold.py` holds the application and generator templates and
+    `_scaffold_snapshots.py` holds their canonical JSON snapshots.
   - `_app_map.py` builds and projects the graph. `_app_map_models.py` defines
     records and wire payloads. `_app_map_syntax.py` resolves source names,
     `_app_map_discovery.py` finds declarations and relationships, and

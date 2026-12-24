@@ -23,8 +23,9 @@ versions may change the public API.
 
 - Missing default job and tool groups now point to the relevant setup preview.
   Snapshot drift messages explain how to review compatibility before writing.
-- Extracted planned-test inspection from verification and shared the job and
-  tool group loader. Public Python APIs and result shapes are unchanged.
+- Extracted planned-test inspection from verification, separated starter JSON
+  templates from application code, and shared the job and tool group loader.
+  Public Python APIs and result shapes are unchanged.
 
 ## [0.20.0] - 2026-12-24
 

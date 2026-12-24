@@ -12,6 +12,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from ._scaffold_snapshots import (
+    EVALUATIONS_SNAPSHOT,
+    JOBS_SNAPSHOT,
+    OPENAPI_SNAPSHOT,
+    TOOLS_SNAPSHOT,
+)
 from ._targets import (
     OPTIONAL_CAPABILITY_TARGETS,
     FeatureCapability,
@@ -823,372 +829,6 @@ jobs:
           fi
 """
 
-_TOOLS_SNAPSHOT = """\
-{
-  "schema_version": 1,
-  "tools": []
-}
-"""
-
-_JOBS_SNAPSHOT = """\
-{
-  "jobs": [],
-  "schema_version": 1
-}
-"""
-
-_EVALUATIONS_SNAPSHOT = """\
-{
-  "evaluations": [],
-  "schema_version": 1
-}
-"""
-
-_OPENAPI_SNAPSHOT = """\
-{
-  "components": {
-    "schemas": {
-      "ErrorResponse": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "details": {},
-          "message": {
-            "type": "string"
-          },
-          "request_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "ErrorResponse",
-        "type": "object"
-      },
-      "Todo": {
-        "properties": {
-          "completed": {
-            "title": "Completed",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "completed"
-        ],
-        "title": "Todo",
-        "type": "object"
-      }
-    }
-  },
-  "info": {
-    "title": "__APP_NAME__",
-    "version": "0.1.0"
-  },
-  "openapi": "3.1.0",
-  "paths": {
-    "/todos": {
-      "get": {
-        "operationId": "list_todos",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Todo"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "INTERNAL_SERVER_ERROR"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "INTERNAL_SERVER_ERROR: Internal server error",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "create_todo",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "examples": {
-                "create": {
-                  "value": {
-                    "title": "Buy milk"
-                  }
-                }
-              },
-              "schema": {
-                "properties": {
-                  "title": {
-                    "minLength": 1,
-                    "title": "Title",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "title"
-                ],
-                "title": "CreateTodo",
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "created": {
-                    "value": {
-                      "completed": false,
-                      "id": "todo_123",
-                      "title": "Buy milk"
-                    }
-                  }
-                },
-                "schema": {
-                  "properties": {
-                    "completed": {
-                      "title": "Completed",
-                      "type": "boolean"
-                    },
-                    "id": {
-                      "title": "Id",
-                      "type": "string"
-                    },
-                    "title": {
-                      "title": "Title",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "title",
-                    "completed"
-                  ],
-                  "title": "Todo",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful response",
-            "headers": {
-              "Location": {
-                "required": true,
-                "schema": {
-                  "title": "Location",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "REQUEST_TOO_LARGE"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "REQUEST_TOO_LARGE: Request body too large",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "UNSUPPORTED_MEDIA_TYPE"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "UNSUPPORTED_MEDIA_TYPE: Request media type does not match the contract",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "VALIDATION_ERROR"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "VALIDATION_ERROR: Request validation failed",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "INTERNAL_SERVER_ERROR"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "INTERNAL_SERVER_ERROR: Internal server error",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-"""
-
 _CORE_FILES: dict[str, str] = {
     "pyproject.toml": _PYPROJECT,
     "tenchi.toml": _VERIFICATION_POLICY,
@@ -1197,7 +837,7 @@ _CORE_FILES: dict[str, str] = {
     ".mcp.json": _MCP_JSON,
     ".gitignore": _GITIGNORE,
     ".github/workflows/ci.yml": _CI_WORKFLOW,
-    "openapi.json": _OPENAPI_SNAPSHOT,
+    "openapi.json": OPENAPI_SNAPSHOT,
     "app/__init__.py": "",
     "app/features/__init__.py": "",
     "app/features/todos/__init__.py": "",
@@ -1230,12 +870,12 @@ _CORE_FILES: dict[str, str] = {
 _CAPABILITY_FILES: dict[str, dict[str, str]] = {
     "jobs": {
         "app/server/jobs.py": _SERVER_JOBS,
-        "jobs.json": _JOBS_SNAPSHOT,
+        "jobs.json": JOBS_SNAPSHOT,
         "tests/test_job_snapshot.py": _JOBS_TEST,
     },
     "tools": {
         "app/server/tools.py": _SERVER_TOOLS,
-        "tools.json": _TOOLS_SNAPSHOT,
+        "tools.json": TOOLS_SNAPSHOT,
         "tests/test_tool_snapshot.py": _TOOLS_TEST,
     },
 }
@@ -1246,7 +886,7 @@ _FULL_FILES: dict[str, str] = {
     **_CAPABILITY_FILES["tools"],
     "tenchi.toml": _VERIFICATION_POLICY
     + "jobs = true\ntools = true\nevaluations = true\n",
-    "evaluations.json": _EVALUATIONS_SNAPSHOT,
+    "evaluations.json": EVALUATIONS_SNAPSHOT,
     "app/features/todos/evaluations.py": (
         '"""Application-owned evaluations for the todos feature."""\n\n'
         "from tenchi.evaluations import evaluation_group\n\n"
