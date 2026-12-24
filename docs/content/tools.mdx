@@ -215,6 +215,22 @@ contains only a type code such as `int_parsing`. Rejected values, field paths,
 and validator messages stay out of the report. Application MCP continues to
 return `invalid_input` for these failures.
 
+When upgrading from 0.19, update any calls to `exc.errors()` as well. A
+transport can translate the safe issue types into its own validation response.
+
+```python
+from typing import Any
+
+from tenchi import ToolInputError, ToolRunner
+
+
+async def move(runner: ToolRunner, arguments: dict[str, Any]) -> Any:
+    try:
+        return await runner.call("tasks.move", input=arguments)
+    except ToolInputError as exc:
+        return {"tool": exc.name, "issues": [issue["type"] for issue in exc.issues]}
+```
+
 The generic invocation error contains the tool name but no exception message,
 details, request, or result.
 
