@@ -1,4 +1,4 @@
-"""Exercise explicit feature selection and create-only tools adoption."""
+"""Exercise explicit feature selection and create-only capability adoption."""
 
 import errno
 import json
@@ -50,6 +50,9 @@ def test_feature_capabilities_are_explicit_and_order_independent(
         path.endswith(("tasks.py", "jobs.py", "tools.py", "evaluations.py"))
         for path in default.files
     )
+    assert any("make capability jobs" in step for step in selected.next_steps) == (
+        not full
+    )
     assert any("job_handler()" in step for step in selected.next_steps)
     assert any("make capability tools" in step for step in selected.next_steps) == (
         not full
@@ -69,31 +72,37 @@ def test_feature_wiring_names_an_existing_composition_package(tmp_path: Path) ->
     )
 
 
-def test_tools_adoption_preview_and_write_preserve_existing_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("name", ["jobs", "tools"])
+def test_adoption_preview_and_write_preserve_existing_files(
+    name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     write_files(tmp_path, app_files("sample"))
     monkeypatch.chdir(tmp_path)
     before = _contents(tmp_path)
-    assert main(["make", "capability", "tools", "--dry-run", "--json"]) == 0
+    assert main(["make", "capability", name, "--dry-run", "--json"]) == 0
     preview = json.loads(capsys.readouterr().out)
     assert preview["artifact"] == "capability"
     assert preview["feature"] is None
     assert preview["dry_run"] is True
     assert _contents(tmp_path) == before
-    assert main(["make", "capability", "tools", "--json"]) == 0
+    assert main(["make", "capability", name, "--json"]) == 0
     created = json.loads(capsys.readouterr().out)
     assert created == {**preview, "dry_run": False}
     after = _contents(tmp_path)
-    assert set(after) - set(before) == set(capability_files("tools"))
+    assert set(after) - set(before) == set(capability_files(name))
     assert all(after[path] == content for path, content in before.items())
     full = app_files("sample", full=True)
     for path in created["files"]:
         assert after[path].decode() == full[path]
-    assert any("tools = true inside [verify]" in step for step in created["next_steps"])
-    assert any("--diff tools.json" in step for step in created["next_steps"])
+    assert any(
+        f"{name} = true inside [verify]" in step for step in created["next_steps"]
+    )
+    assert any(f"--diff {name}.json" in step for step in created["next_steps"])
     assert any("--base-ref <ref>" in step for step in created["next_steps"])
-    assert main(["make", "capability", "tools", "--json"]) == 1
+    assert main(["make", "capability", name, "--json"]) == 1
     conflict = json.loads(capsys.readouterr().out)
     assert conflict["ok"] is False
     assert all(path in conflict["error"] for path in created["files"])
@@ -102,33 +111,37 @@ def test_tools_adoption_preview_and_write_preserve_existing_files(
 
 @pytest.mark.parametrize("dry_run", [True, False])
 @pytest.mark.parametrize(
-    "conflict",
+    ("name", "conflict"),
     [
-        "app/server/tools.py",
-        "tools.json",
-        "tests/test_tool_snapshot.py",
-        "app/server/tools",
+        (name, path)
+        for name in ("jobs", "tools")
+        for path in (*capability_files(name), f"app/server/{name}")
     ],
 )
-def test_tools_adoption_refuses_partial_layouts(
-    tmp_path: Path, conflict: str, dry_run: bool
+def test_adoption_refuses_partial_layouts(
+    tmp_path: Path, name: str, conflict: str, dry_run: bool
 ) -> None:
     write_files(tmp_path, app_files("sample"))
     path = tmp_path / conflict
-    if conflict == "app/server/tools":
+    if conflict == f"app/server/{name}":
         path.mkdir()
         (path / "__init__.py").write_text("# existing package\n")
     else:
         path.write_text("existing application content\n")
     before = _contents(tmp_path)
-    result = make_capability_result(tmp_path, name="tools", dry_run=dry_run)
+    result = make_capability_result(tmp_path, name=name, dry_run=dry_run)
     assert not result.ok
     assert result.error is not None and conflict in result.error
     assert _contents(tmp_path) == before
 
 
-@pytest.mark.parametrize("relative", ["app", "app/server", "tests", "tools.json"])
-def test_tools_adoption_refuses_symlink_paths(tmp_path: Path, relative: str) -> None:
+@pytest.mark.parametrize("name", ["jobs", "tools"])
+@pytest.mark.parametrize("relative", ["app", "app/server", "tests", "snapshot"])
+def test_adoption_refuses_symlink_paths(
+    tmp_path: Path, name: str, relative: str
+) -> None:
+    if relative == "snapshot":
+        relative = f"{name}.json"
     root = tmp_path / "project"
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -139,9 +152,9 @@ def test_tools_adoption_refuses_symlink_paths(tmp_path: Path, relative: str) -> 
             (path / "server").rmdir()
         path.rmdir()
     # Include a dangling destination link as well as existing directory links.
-    path.symlink_to(outside / "missing" if relative == "tools.json" else outside)
+    path.symlink_to(outside / "missing" if relative.endswith(".json") else outside)
     for dry_run in (True, False):
-        result = make_capability_result(root, name="tools", dry_run=dry_run)
+        result = make_capability_result(root, name=name, dry_run=dry_run)
         assert not result.ok
         assert result.error is not None and relative in result.error
     assert list(outside.iterdir()) == []
@@ -335,7 +348,7 @@ async def test_mcp_capability_preview_returns_structured_filesystem_failure(
 @pytest.mark.parametrize(
     "arguments",
     [
-        ["make", "capability", "jobs"],
+        ["make", "capability", "evaluations"],
         ["make", "feature", "notes", "--with", "unknown"],
         ["make", "capability", "tools", "--with", "tools"],
     ],
@@ -373,6 +386,14 @@ async def test_mcp_previews_match_shared_operations_without_importing_app(
         capability = await session.call_tool(
             "make_preview", {"artifact": "capability", "name": "tools"}
         )
+        jobs = await session.call_tool(
+            "make_preview", {"artifact": "capability", "name": "jobs"}
+        )
+        assert not jobs.is_error
+        assert (
+            jobs.structured_content
+            == make_capability_result(tmp_path, name="jobs", dry_run=True).as_dict()
+        )
         invalid_arguments: tuple[dict[str, object], ...] = (
             {"artifact": "capability", "name": "tools", "feature": "invoices"},
             {"artifact": "capability", "name": "tools", "capabilities": []},
@@ -396,28 +417,49 @@ async def test_mcp_previews_match_shared_operations_without_importing_app(
     assert _contents(tmp_path) == before
 
 
-def test_adopted_tools_pass_check_and_historical_verification(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["jobs", "tools"])
+def test_adopted_group_passes_check_and_historical_verification(
+    tmp_path: Path, name: str
+) -> None:
     write_files(tmp_path, app_files("sample"))
     for arguments in (
         ["init", "--quiet"],
         ["config", "user.name", "Test"],
         ["config", "user.email", "test@example.com"],
         ["add", "."],
-        ["commit", "--quiet", "-m", "Before tools adoption"],
+        ["commit", "--quiet", "-m", f"Before {name} adoption"],
     ):
         subprocess.run(
             ["git", *arguments], cwd=tmp_path, check=True, capture_output=True
         )
-    result = make_capability_result(tmp_path, name="tools", dry_run=False)
+    result = make_capability_result(tmp_path, name=name, dry_run=False)
     assert result.ok
     # The user completes the printed policy step; the generator never edits it.
     policy = tmp_path / "tenchi.toml"
-    policy.write_text(policy.read_text() + "tools = true\n")
+    policy.write_text(policy.read_text() + f"{name} = true\n")
     # Follow the composition steps with a real generated use case. Snapshot
     # drift must be reviewed and accepted before verification can pass.
     write_files(
         tmp_path,
         {
+            "app/features/todos/jobs.py": """\
+from tenchi.jobs import job
+
+from .schemas import CreateTodo, Todo
+
+create_todo_job = job("todos.create", request=CreateTodo, result=Todo)
+""",
+            "app/server/jobs.py": """\
+from tenchi.jobs import job_group, job_handler
+
+from app.features.todos.jobs import create_todo_job
+from app.features.todos.use_cases.create_todo import create_todo
+
+jobs = job_group(job_handler(create_todo_job, create_todo))
+""",
+        }
+        if name == "jobs"
+        else {
             "app/features/todos/tools.py": """\
 from tenchi.tools import tool, tool_group, tool_handler
 
@@ -439,9 +481,9 @@ tools = tool_group(todo_tools)
         },
     )
     for arguments, exit_code in (
-        (["tools", "--check", "tools.json"], 1),
-        (["tools", "--diff", "tools.json"], 0),
-        (["tools", "--write", "tools.json"], 0),
+        ([name, "--check", f"{name}.json"], 1),
+        ([name, "--diff", f"{name}.json"], 0),
+        ([name, "--write", f"{name}.json"], 0),
     ):
         snapshot = subprocess.run(
             [sys.executable, "-m", "tenchi.cli", *arguments],
@@ -459,4 +501,61 @@ tools = tool_group(todo_tools)
     assert verified.returncode == 0, verified.stdout + verified.stderr
     receipt = json.loads(verified.stdout)
     assert receipt["ok"]
-    assert "tool manifest baseline" in verified.stdout
+    assert f"{name.removesuffix('s')} manifest baseline" in verified.stdout
+
+
+@pytest.mark.parametrize("args", [["--full", "--with", "jobs"], ["--with", "tasks"]])
+def test_invalid_starter_selection_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as error:
+        main(["new", "sample", *args])
+    assert error.value.code == 2
+    assert not (tmp_path / "sample").exists()
+
+
+@pytest.mark.parametrize("names", [("jobs",), ("tools",), ("tools", "jobs", "tools")])
+def test_selective_starter_sets_only_the_requested_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    flags = [flag for name in names for flag in ("--with", name)]
+    assert main(["new", "sample", *flags]) == 0
+    files = app_files("sample")
+    for name in ("jobs", "tools"):
+        if name in names:
+            files.update(capability_files(name))
+            files["tenchi.toml"] += f"{name} = true\n"
+    assert _contents(tmp_path / "sample") == {
+        path: s.encode() for path, s in files.items()
+    }
+
+
+@pytest.mark.parametrize("name", ["jobs", "tools"])
+async def test_missing_group_explains_first_adoption_only_for_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    write_files(tmp_path, app_files("sample"))
+    monkeypatch.chdir(tmp_path)
+    preview = f"tenchi make capability {name} --dry-run"
+    assert main([name, "--json"]) == 1
+    error = json.loads(capsys.readouterr().out)
+    assert error["code"] == "TENCHI_CLI_TARGET_LOAD_FAILED"
+    assert error["details"]["next_step"] == preview
+    server = build_mcp_server(McpServerOptions(tmp_path))
+    async with Client(server) as session:
+        missing = await session.call_tool(name, {})
+        assert missing.is_error
+        assert preview in str(missing.content)
+    assert main([name, "--" + name, "missing:custom", "--json"]) == 1
+    assert preview not in capsys.readouterr().out
+    (tmp_path / f"app/server/{name}.py").write_text(
+        "import missing_private_dependency\n"
+    )
+    assert main([name, "--json"]) == 1
+    output = capsys.readouterr().out
+    assert preview not in output and "missing_private_dependency" not in output

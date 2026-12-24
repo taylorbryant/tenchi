@@ -792,6 +792,7 @@ def test_jobs_cli_writes_checks_and_classifies_snapshots(tmp_path: Path) -> None
     assert drift.returncode == 1
     assert "[breaking]" in drift.stderr
     assert "generated jobs" in drift.stderr
+    assert "--diff jobs.json" in drift.stderr
 
 
 def test_jobs_diff_ref_requires_explicit_first_adoption(tmp_path: Path) -> None:
@@ -898,6 +899,7 @@ def test_tools_cli_writes_checks_and_classifies_snapshots(tmp_path: Path) -> Non
     assert "[breaking]" in drift.stderr
     assert "property became required" in drift.stderr
     assert "generated tools" in drift.stderr
+    assert "--diff tools.json" in drift.stderr
 
 
 def test_tools_diff_ref_uses_the_historical_snapshot(tmp_path: Path) -> None:

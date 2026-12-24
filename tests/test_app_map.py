@@ -794,3 +794,67 @@ def test_map_cli_rejects_unknown_features_and_kinds() -> None:
     kind = _tenchi("map", "--kind", "widget")
     assert kind.returncode == 2
     assert "unknown app-map node kind 'widget'" in kind.stderr
+
+
+def test_namespace_feature_keeps_route_impact_without_a_missing_owner(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "sample"
+    shutil.copytree(EXAMPLE_DIR, root)
+    (root / "app/features/todos/__init__.py").unlink()
+    routes = load_route_group(root, "app.server.routes:api_routes")
+    result = map_app(root, routes)
+    focused = project_app_map(result, impact="route:POST /todos")
+    for graph in (result, focused, project_app_map(result, feature="todos")):
+        ids = {node.id for node in graph.nodes}
+        assert "feature:todos" not in ids
+        assert {
+            "route:POST /todos",
+            "use-case:todos.create_todo",
+            "contract:todos.create_todo_contract",
+        } <= ids
+        assert all({e.source, e.target} <= ids for e in graph.edges)
+
+
+def test_impact_follows_repository_callers_tests_and_adapters() -> None:
+    result = _tenchi("map", "--impact", "port:todos.TodoRepository", "--json")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    ids = {n["id"] for n in data["nodes"]}
+    assert {
+        "port:todos.TodoRepository",
+        "route:POST /todos",
+        "use-case:todos.create_todo",
+        "contract:todos.create_todo_contract",
+        "test:tests/test_todos_client.py",
+        "test:app/features/todos/tests/test_create_todo.py",
+    } <= ids
+    assert any(i.startswith("adapter:") for i in ids)
+    focused = _tenchi("map", "--impact", "use-case:todos.list_todos", "--json")
+    assert focused.returncode == 0
+    related = {n["id"] for n in json.loads(focused.stdout)["nodes"]}
+    assert "route:GET /todos" in related
+    assert "contract:todos.list_todos_contract" in related
+    assert "use-case:todos.create_todo" not in related
+    assert "route:POST /todos" not in related
+    assert any(i.startswith("adapter:") for i in related)
+    assert all({e["source"], e["target"]} <= ids for e in data["edges"])
+    filtered = _tenchi(
+        "map", "--impact", "port:todos.TodoRepository", "--kind", "route", "--json"
+    )
+    assert filtered.returncode == 0
+    projection = json.loads(filtered.stdout)
+    assert projection["nodes"] == [n for n in data["nodes"] if n["kind"] == "route"]
+    assert projection["edges"] == []
+    missing = _tenchi("map", "--impact", "port:private-input", "--json")
+    assert missing.returncode == 1
+    assert "private-input" not in missing.stdout
+    error = json.loads(missing.stdout)
+    assert error["code"] == "TENCHI_CLI_SELECTION_NOT_FOUND"
+    assert error["details"] == {"command": "tenchi map --json"}
+    assert (
+        _tenchi(
+            "map", "--feature", "todos", "--impact", "port:todos.TodoRepository"
+        ).returncode
+        == 2
+    )

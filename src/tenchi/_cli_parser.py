@@ -17,7 +17,7 @@ from ._targets import (
     DEFAULT_TASKS_TARGET,
     DEFAULT_TOOLS_TARGET,
 )
-from .scaffold import OPTIONAL_CAPABILITIES
+from .scaffold import ADOPTABLE_CAPABILITIES, OPTIONAL_CAPABILITIES
 
 
 def _positive_float(value: str) -> float:
@@ -61,7 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     new_parser = subparsers.add_parser("new", help="Create a new Tenchi application")
     new_parser.add_argument("name", help="Application directory name, in snake_case")
-    new_parser.add_argument(
+    layout = new_parser.add_mutually_exclusive_group()
+    layout.add_argument(
+        "--with",
+        dest="capabilities",
+        action="append",
+        default=[],
+        choices=ADOPTABLE_CAPABILITIES,
+        help="Add composition, snapshot, test, and policy. Repeat to combine.",
+    )
+    layout.add_argument(
         "--full",
         action="store_true",
         help=(
@@ -92,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Adopt an application capability without editing existing files",
     )
     capability_parser.add_argument(
-        "name", choices=("tools",), help="Capability to adopt"
+        "name", choices=ADOPTABLE_CAPABILITIES, help="Capability to adopt"
     )
     use_case_parser = make_subparsers.add_parser(
         "use-case",
@@ -291,7 +300,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_TOOLS_TARGET,
         help="module:attribute of the ToolGroup (default: %(default)s)",
     )
-    map_parser.add_argument(
+    focus = map_parser.add_mutually_exclusive_group()
+    focus.add_argument(
+        "--impact",
+        metavar="NODE_ID",
+        help="Show relationships and related tests for a node ID from map --json",
+    )
+    focus.add_argument(
         "--feature",
         default=None,
         help="Project one feature and its directly related nodes",

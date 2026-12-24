@@ -102,6 +102,11 @@ feature projection retains directly connected shared and cross-feature nodes,
 giving an agent a bounded starting context without hiding dependencies that
 cross the feature directory.
 
+In Tenchi 0.21 (in development), use an exact node ID for a closer look.
+For example, `uv run tenchi map --impact port:todos.TodoRepository --json`
+shows implementations, use cases, bindings, and related tests to review.
+Check the full graph for unresolved references before narrowing the view.
+
 Inspect these fields before editing:
 
 - `nodes` identify concepts and their source declarations. Runtime-bound kinds
@@ -142,7 +147,8 @@ Select optional modules per feature, for example
 `tenchi make feature invoices --with jobs --with tools --dry-run --json`.
 Existing server modules do not opt a new feature into those capabilities.
 To add application tools, preview `tenchi make capability tools --dry-run
---json`. After generation, complete its feature bindings, server composition,
+--json`. In Tenchi 0.21, use `tenchi make capability jobs --dry-run --json`
+for jobs. After generation, complete the feature bindings, server composition,
 manifest review, and verification-policy steps. Existing files are never
 overwritten.
 

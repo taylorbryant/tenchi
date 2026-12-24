@@ -5,6 +5,33 @@ All notable changes to Tenchi are documented here. The format follows
 [Semantic Versioning](https://semver.org/) with pre-1.0 semantics: minor
 versions may change the public API.
 
+## [Unreleased]
+
+### Added
+
+- `tenchi new my_app --with jobs --with tools` selects one or both application
+  capabilities, including their verification stages. Each feature still opts
+  in independently.
+- `tenchi make capability jobs` previews or creates a server job group,
+  manifest, and snapshot test in an existing app. Coding-agent MCP supports
+  the same preview through `make_preview`.
+- `tenchi map --impact NODE_ID` shows related bindings, implementations, and
+  tests. The optional `impact` input to MCP `app_map` is an additive update to
+  agent protocol version 13.
+
+### Changed
+
+- Missing default job and tool groups now point to the relevant setup preview.
+  Snapshot drift messages explain how to review compatibility before writing.
+- Extracted planned-test inspection from verification, separated starter JSON
+  templates from application code, and shared the job and tool group loader.
+  Public Python APIs and result shapes are unchanged.
+
+### Fixed
+
+- Application maps retain registered routes in namespace packages and omit
+  ownership edges when the feature has no corresponding node.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added

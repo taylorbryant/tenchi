@@ -116,7 +116,14 @@ def map_app(
     nodes = tuple(sorted(builder.nodes.values(), key=lambda node: (node.kind, node.id)))
     edges = tuple(
         sorted(
-            builder.edges.values(),
+            # A namespace package can contribute registered routes and other
+            # boundaries without a discoverable feature node. Only publish
+            # relationships whose endpoints exist in the completed graph.
+            (
+                edge
+                for edge in builder.edges.values()
+                if edge.source in builder.nodes and edge.target in builder.nodes
+            ),
             key=lambda edge: (
                 edge.kind,
                 edge.source,
@@ -147,14 +154,69 @@ def map_app(
     )
 
 
+class MapSelectionError(ValueError):
+    """A map projection cannot be applied to the current graph."""
+
+
+def _impact_ids(result: AppMapResult, node_id: str) -> set[str]:
+    """Include direct neighbors and the callers and tests of affected use cases."""
+    kinds = {node.id: node.kind for node in result.nodes}
+    if node_id not in kinds:
+        raise MapSelectionError(
+            "Unknown impact node. Run tenchi map --json and copy an exact nodes[].id."
+        )
+    selected = {node_id}
+    for edge in result.edges:
+        if node_id in (edge.source, edge.target):
+            selected.update((edge.source, edge.target))
+
+    # Expand only specific relationships, never all users of a shared context
+    # or feature. Freeze each step so the result is independent of edge order.
+    adjacent = selected.copy()
+    for edge in result.edges:
+        if edge.kind == "implements" and edge.target in adjacent:
+            selected.add(edge.source)
+        if (
+            edge.kind == "binds"
+            and edge.target in adjacent
+            and kinds[edge.target] == "use-case"
+        ):
+            selected.add(edge.source)
+
+    routes = {item for item in selected if kinds[item] == "route"}
+    selected.update(
+        edge.target
+        for edge in result.edges
+        if edge.kind == "binds" and edge.source in routes
+    )
+    selected.update(
+        edge.source
+        for edge in result.edges
+        if edge.kind == "depends-on"
+        and edge.target in selected
+        and kinds[edge.target] in ("use-case", "contract")
+        and kinds[edge.source] == "test"
+    )
+    return selected
+
+
 def project_app_map(
     result: AppMapResult,
     *,
     feature: str | None = None,
     kinds: Sequence[AppMapNodeKind] | None = None,
+    impact: str | None = None,
 ) -> AppMapResult:
-    """Return a deterministic feature and/or node-kind projection."""
-    selected_ids = {node.id for node in result.nodes}
+    """Select one feature or impact neighborhood, then apply the kind filter."""
+    if feature is not None and impact is not None:
+        raise MapSelectionError(
+            "Choose either feature or impact for the application map."
+        )
+    selected_ids = (
+        _impact_ids(result, impact)
+        if impact is not None
+        else {node.id for node in result.nodes}
+    )
     if feature is not None:
         selected_ids = {
             node.id
@@ -182,21 +244,22 @@ def project_app_map(
         for edge in result.edges
         if edge.source in selected_ids and edge.target in selected_ids
     )
-    if feature is None:
+    if feature is None and impact is None:
         diagnostics = result.diagnostics
         unresolved = result.unresolved
     else:
-        prefix = f"app/features/{feature}/"
+        prefix = f"app/features/{feature}/" if feature is not None else None
         selected_source_paths = {node.source.path for node in nodes}
         diagnostics = tuple(
             item
             for item in result.diagnostics
-            if item.path.startswith(prefix) or item.path in selected_source_paths
+            if (prefix is not None and item.path.startswith(prefix))
+            or item.path in selected_source_paths
         )
         unresolved = tuple(
             item
             for item in result.unresolved
-            if item.source.path.startswith(prefix)
+            if (prefix is not None and item.source.path.startswith(prefix))
             or item.source.path in selected_source_paths
         )
     return AppMapResult(

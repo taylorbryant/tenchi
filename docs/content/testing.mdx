@@ -162,7 +162,9 @@ def test_tool_snapshot_is_current() -> None:
 ```
 
 The job and evaluation variants call `["jobs", "--check", "jobs.json"]` and
-`["eval", "snapshot", "--check", "evaluations.json"]`. `tenchi new --full`
+`["eval", "snapshot", "--check", "evaluations.json"]`. In 0.21 (in
+development), `tenchi new my_app --with jobs` and `--with tools` include
+the selected snapshot tests and policy stages. `tenchi new --full`
 generates all three. Run the matching `--diff` command before replacing any of
 these snapshots: the exact test proves reproducibility, and the historical
 diff proves compatibility. See [background jobs](/jobs), [application

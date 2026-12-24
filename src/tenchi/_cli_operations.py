@@ -36,6 +36,7 @@ from .doctor import run_doctor
 from .openapi import openapi_schema
 from .routes import RouteGroup, route, route_group
 from .scaffold import (
+    ADOPTABLE_CAPABILITIES,
     OPTIONAL_CAPABILITIES,
     feature_files,
     present_capabilities,
@@ -174,8 +175,8 @@ def make_feature_result(
         target = composition.get(capability, Path(f"app/server/{capability}.py"))
         if capability not in composition:
             capability_steps.append(
-                "Adopt application tools: tenchi make capability tools --dry-run"
-                if capability == "tools"
+                f"Preview setup with tenchi make capability {capability} --dry-run"
+                if capability in ADOPTABLE_CAPABILITIES
                 else f"Create {target.as_posix()} using https://tenchi.io/{capability}"
             )
         capability_steps.append(

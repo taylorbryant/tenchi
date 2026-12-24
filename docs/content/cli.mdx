@@ -28,13 +28,18 @@ HTTP API.
 uvx tenchi new my_app --full
 ```
 
+For Tenchi 0.21 (in development), choose individual capabilities at creation
+time with `uvx tenchi new my_app --with jobs --with tools`. Use either flag
+alone or both together. Each adds an empty server group, a snapshot, a
+snapshot test, and its `[verify]` stage. Feature files still require explicit
+selection. Choose either individual flags or `--full`.
+
 `--full` also generates the composition modules for background jobs,
 operational tasks, application tools, evaluations, and preflight checks, plus
 the snapshot, snapshot test, and `tenchi.toml` stage for jobs, tools, and
-evaluations, so every extension point exists from the start. Without it, add
-each module when the application adopts that capability; the matching guide
-shows the file, and `tenchi verify` treats the first snapshot as a first
-adoption when the module did not exist at the baseline.
+evaluations, so every extension point exists from the start. When adding a
+module later, `tenchi verify` treats its first snapshot as a first adoption
+if the module did not exist at the baseline.
 
 ## Generate application slices
 
@@ -120,8 +125,29 @@ Finish the printed steps: enable `tools = true` in the existing `[verify]`
 table in `tenchi.toml`, bind feature tools, compose their groups, review the
 manifest diff, and run `check` and historical `verify`. The command never
 edits policy or existing source files. Without a policy file, Tenchi's built-in
-policy requires tools while the composition module exists. Only `tools` is
-supported by this generator.
+policy requires tools while the composition module exists.
+
+## Adopt background jobs
+
+Tenchi 0.21 (in development) adds the equivalent setup for [jobs](/jobs).
+
+```shell
+uv run tenchi make capability jobs --dry-run --json
+uv run tenchi make capability jobs
+```
+
+This creates `app/server/jobs.py`, `jobs.json`, and
+`tests/test_job_snapshot.py` with the same conflict checks as tools. Set
+`jobs = true` under `[verify]` in `tenchi.toml`, declare feature messages,
+and register consumers with `job_handler()` in the server group. Review
+`tenchi jobs --diff jobs.json` before `tenchi jobs --write jobs.json`.
+Run `tenchi check` and `tenchi verify --base-ref <ref>` against the commit
+before adoption. Queue persistence and delivery remain application-owned.
+
+When the default jobs or tools module is absent in an existing application,
+the corresponding manifest command suggests a setup preview. Its JSON error
+includes `details.next_step`. A broken import inside a configured group still
+reports a load failure.
 
 ## Inspect routes
 
@@ -152,6 +178,21 @@ adapters, context types, entrypoints, and tests.
 Edges describe ownership, route bindings, dependencies, authorization,
 implementations, and feature tests. Each edge carries project-relative source
 evidence and an `exact` or `inferred` confidence value.
+
+For a focused review in Tenchi 0.21 (in development), copy an exact node ID
+from `nodes[].id` in `tenchi map --json`. Quote IDs that include spaces.
+
+```shell
+uv run tenchi map --impact port:todos.TodoRepository --json
+uv run tenchi map --impact 'route:POST /todos' --kind contract,use-case,test
+```
+
+`--impact` starts with the node and its direct neighbors. It includes adapters
+for adjacent ports, bindings to adjacent use cases, contracts and use cases
+bound by the selected routes, and tests that reference those contracts or use
+cases. This is a review aid. Dynamic dependencies and indirect tests may be
+missing. Choose either `--impact` or `--feature`. Tenchi applies `--kind` last
+and removes edges whose endpoints are filtered out.
 
 `--feature` keeps the selected feature and its directly connected nodes, which
 makes cross-feature policy and shared-port dependencies visible without loading
@@ -359,8 +400,9 @@ omitted key records the current requirement as `not_configured`. A stage is
 actually `skipped` or `not_configured` only when the historical policy did not
 require it too; otherwise the historical requirement remains enforced and its
 evidence reports `passed`, `failed`, or `not_verifiable`. Generated
-applications declare `check`, `architecture`, and `openapi`; `tenchi new
---full` declares all six. A stage omitted from `tenchi.toml` while its
+applications declare `check`, `architecture`, and `openapi` by default.
+`tenchi new --with` adds the selected stages in 0.21 and `tenchi new --full`
+declares all six. A stage omitted from `tenchi.toml` while its
 composition module exists is a verification error, so adopting a capability
 means declaring its stage in the same change; `false` remains a deliberate
 skip. An application without `tenchi.toml` uses

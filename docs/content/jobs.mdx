@@ -6,6 +6,22 @@ Tenchi validates the message boundary between a producer and consumer without
 becoming a queue. Your infrastructure still owns persistence, claiming,
 acknowledgement, retries, backoff, concurrency, and dead letters.
 
+## Set up the application
+
+With Tenchi 0.21 (in development), create a new app with `tenchi new my_app
+--with jobs`. In an existing app without jobs, preview and then create the
+server group, empty manifest, and snapshot test.
+
+```shell
+uv run tenchi make capability jobs --dry-run --json
+uv run tenchi make capability jobs
+```
+
+For an existing app, set `jobs = true` in the `[verify]` table of
+`tenchi.toml` yourself. The generator leaves existing files intact. If
+you already have a group or use an earlier release, follow the manual
+registration and snapshot steps below.
+
 ## Declare the message
 
 Keep the stable name and payload type with the feature that owns the event:
@@ -175,7 +191,9 @@ telemetry because the dispatcher never owns them.
 
 ## Protect stored messages with a snapshot
 
-Write the canonical manifest after registering a job:
+After registering a job, review `uv run tenchi jobs --diff jobs.json` if a
+snapshot exists, including an empty generated manifest. When you accept
+the change, write the canonical manifest.
 
 ```shell
 uv run tenchi jobs --write jobs.json

@@ -3,11 +3,11 @@
 Commands are intentionally few and reliable:
 
 - ``tenchi new <name>`` scaffolds a new application with the prescribed
-  structure.
+  structure. Select jobs or tools with repeatable ``--with`` or use ``--full``.
 - ``tenchi make feature <name>`` generates a feature skeleton; ``tenchi
   make use-case <feature> <name>`` generates a use-case stub and test.
   Repeat ``--with`` to select optional feature modules. ``tenchi make
-  capability tools`` adds application-tools composition and snapshot files.
+  capability <jobs|tools>`` adds composition and snapshot files.
   Generators create files and print wiring instructions — they never edit
   existing modules, because dependency wiring stays explicit and app-owned.
 - ``tenchi routes`` prints the application's bound route table.
@@ -49,7 +49,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import cast
 
-from ._app_map import format_app_map, map_app, project_app_map
+from ._app_map import MapSelectionError, format_app_map, map_app, project_app_map
 from ._app_map_models import AppMapNodeKind
 from ._capability_operations import make_capability_result
 from ._checks import run_check
@@ -172,7 +172,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(raw_argv)
 
     if args.command == "new":
-        return _new(args.name, full=args.full)
+        return _new(args.name, full=args.full, capabilities=args.capabilities)
     if args.command == "make":
         if args.artifact == "feature":
             return _make_feature(
@@ -232,6 +232,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             tools_target=args.tools,
             feature=args.feature,
             kinds=args.kinds,
+            impact=args.impact,
             as_json=args.json,
         )
     if args.command == "openapi":
@@ -350,7 +351,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return _dev(args.app, args.host, args.port, reload=not args.no_reload)
 
 
-def _new(name: str, *, full: bool = False) -> int:
+def _new(name: str, *, full: bool, capabilities: Sequence[str]) -> int:
     if not valid_name(name):
         fail(
             f"tenchi new: {name!r} is not a valid application name; "
@@ -363,7 +364,7 @@ def _new(name: str, *, full: bool = False) -> int:
         fail(f"tenchi new: {name}/ already exists")
         return 1
 
-    write_files(target, app_files(name, full=full))
+    write_files(target, app_files(name, full=full, capabilities=capabilities))
 
     print(f"Created {name}/")
     print()
@@ -873,6 +874,7 @@ def _map_app(
     tools_target: str,
     feature: str | None,
     kinds: Sequence[AppMapNodeKind] | None,
+    impact: str | None,
     as_json: bool,
 ) -> int:
     output = sys.stderr if as_json else sys.stdout
@@ -921,7 +923,17 @@ def _map_app(
                     f"available features: {available}"
                 ),
             )
-    result = project_app_map(result, feature=feature, kinds=kinds)
+    try:
+        result = project_app_map(result, feature=feature, kinds=kinds, impact=impact)
+    except MapSelectionError as exc:
+        return render_operation_error(
+            operation="map",
+            code="TENCHI_CLI_SELECTION_NOT_FOUND",
+            message=str(exc),
+            details={"command": "tenchi map --json"},
+            as_json=as_json,
+            human_message=f"tenchi map: {exc}",
+        )
     if as_json:
         print_agent_json("app_map", result.as_dict())
     else:

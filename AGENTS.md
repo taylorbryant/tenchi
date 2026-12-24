@@ -127,13 +127,17 @@ conversation history. Apply these defaults to implementation and review:
   - `cli.py` dispatches commands. `_cli_parser.py` defines the arguments,
     `_cli_output.py` renders validated results, and `_cli_manifests.py`,
     `_cli_evaluations.py`, and `_cli_openapi.py` handle their CLI commands.
-    `scaffold.py` holds the application and generator templates.
+    `scaffold.py` holds the application and generator templates and
+    `_scaffold_snapshots.py` holds their canonical JSON snapshots.
   - `_app_map.py` builds and projects the graph. `_app_map_models.py` defines
     records and wire payloads. `_app_map_syntax.py` resolves source names,
     `_app_map_discovery.py` finds declarations and relationships, and
     `_app_map_runtime.py` matches them to registered boundaries.
-  - `_capability_operations.py` — create-only application-tools adoption,
+  - `_capability_operations.py` — create-only jobs and tools adoption,
     shared by the CLI and coding-agent MCP preview.
+  - `_manifest_target.py` — shared job and tool group loading and setup hints
+    for absent default targets.
+  - `_planned_test.py` — structural identity checks for planned pytest targets.
   - `_generation.py` — contract-driven source rendering and the explicit
     incomplete marker enforced by doctor.
   - `_change_plans.py` — versioned, content-addressed structural intent for
@@ -240,7 +244,8 @@ tasks, tools, or evaluations as not configured rather than as a load failure.
 `check` omits a snapshot step only when both the module and its snapshot are
 absent. An explicitly overridden target is never optional. `tenchi preflight`
 still requires its module when it runs. `tenchi new` renders only the
-required modules; `tenchi new --full` renders every optional one.
+required modules by default, `--with jobs` and `--with tools` add selected
+groups and verification stages, and `tenchi new --full` renders every optional one.
 
 Dependency direction is enforced by `tenchi doctor` and must hold in every
 example and template:
@@ -418,8 +423,10 @@ capabilities the starter intentionally omits. `make feature` emits `tasks.py`,
 `jobs.py`, `tools.py`, and `evaluations.py` only when explicitly selected with
 repeatable `--with` flags; existing server modules do not select feature files.
 Selection may precede application adoption; next steps name the missing
-composition setup. `make capability tools` previews or creates an empty server
-tool group, canonical snapshot, and snapshot test. It refuses existing output
+composition setup. `new --with jobs` and `new --with tools` select application
+composition and policy independently of feature files. `make capability jobs`
+and `make capability tools` preview or create an empty server group, canonical
+snapshot, and snapshot test. Each refuses existing output
 paths, composition packages, and symlink parents before writing, and leaves
 `tenchi.toml` and feature bindings to explicit follow-up instructions. MCP
 `make_preview` supports the same capability adoption and feature selection
@@ -428,7 +435,11 @@ without writing. Additional capability generators require demonstrated need.
 background jobs, application tools, and evaluations and must stay deterministic,
 source-backed, and versioned in JSON. Feature projections retain directly
 related cross-feature and shared nodes; kind projections never leave dangling
-edges. `map` loads registered background jobs from `app.server.jobs:jobs` and
+edges. `map --impact` and MCP `app_map` accept an exact node ID in place of a
+feature. Preserve direct neighbors, related bindings, port implementations, and
+tests of the selected contracts and use cases before filtering by kind. This
+is review guidance and cannot establish complete coverage.
+`map` loads registered background jobs from `app.server.jobs:jobs` and
 application tools from `app.server.tools:tools` by default.
 `map` loads registered evaluations from `app.server.evaluations:runner` by
 default and retains their source, kind, case count, metrics, timeout, and

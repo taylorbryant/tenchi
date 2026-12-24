@@ -12,6 +12,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from ._scaffold_snapshots import (
+    EVALUATIONS_SNAPSHOT,
+    JOBS_SNAPSHOT,
+    OPENAPI_SNAPSHOT,
+    TOOLS_SNAPSHOT,
+)
 from ._targets import (
     OPTIONAL_CAPABILITY_TARGETS,
     FeatureCapability,
@@ -66,18 +72,6 @@ architecture = true
 openapi = true
 """
 
-_FULL_VERIFICATION_POLICY = """\
-schema_version = 1
-
-[verify]
-check = true
-architecture = true
-openapi = true
-jobs = true
-tools = true
-evaluations = true
-"""
-
 _README = """\
 # __APP_NAME__
 
@@ -123,7 +117,8 @@ that gate in the same change.
 
 When the application adds background jobs, application tools, or AI
 evaluations, compose them in `app/server/jobs.py`, `app/server/tools.py`, or
-`app/server/evaluations.py`, snapshot them with `tenchi jobs --write jobs.json`,
+`app/server/evaluations.py`. Review changes with `--diff` against the saved
+manifest before accepting them with `tenchi jobs --write jobs.json`,
 `tenchi tools --write tools.json`, or `tenchi eval snapshot --write
 evaluations.json`, and set the matching `[verify]` stage to `true` in
 `tenchi.toml`. Operational tasks compose in `app/server/tasks.py` and deployment
@@ -132,10 +127,10 @@ preflight checks in `app/server/preflight.py`.
 Select optional feature files explicitly, for example:
 `uv run tenchi make feature invoices --with jobs --with tools --dry-run`.
 Existing server modules do not select capabilities for a new feature.
-To adopt application tools, preview `uv run tenchi make capability tools
---dry-run --json`, run it without `--dry-run`, and follow its wiring and
-verification-policy steps. It creates the server group, snapshot, and snapshot
-test, and refuses conflicts instead of overwriting files.
+For first-time setup, preview `uv run tenchi make capability jobs --dry-run --json`
+or `uv run tenchi make capability tools --dry-run --json`. Run it without
+`--dry-run` and follow the wiring and verification-policy steps. Each command
+creates a server group, snapshot, and snapshot test. Existing files stay intact.
 
 The API persists to `__APP_NAME__.db` by default. Override the location with
 `__APP_ENV_PREFIX___DATABASE`. With the development server running, browse
@@ -159,6 +154,8 @@ Framework agent workflow: https://tenchi.io/agents
 
 1. Run `uv run tenchi map --feature <name> --json`, then read the feature's
    schemas, contracts, routes, use cases, ports, and tests before changing it.
+   Use `uv run tenchi map --impact <node-id> --json` with an exact node ID
+   to find related bindings, adapters, and tests. Check unresolved references.
 2. Prefer `uv run tenchi make feature <name> --dry-run` and
    `uv run tenchi make use-case <feature> <name> --dry-run` before creating
    framework-shaped files manually. When a contract exists, pass
@@ -171,9 +168,10 @@ Framework agent workflow: https://tenchi.io/agents
    returned `plan_id` outside the edited worktree.
    Select optional feature files with repeatable `--with` flags, such as
    `--with jobs --with tools`; tasks and evaluations are also supported.
-   Server modules do not opt a feature into them. Preview application
-   tools adoption with `uv run tenchi make capability tools --dry-run --json`,
-   then create the files and follow its composition, snapshot, and policy steps.
+   Server modules do not opt a feature into them. Preview first-time setup with
+   `uv run tenchi make capability jobs --dry-run --json` or
+   `uv run tenchi make capability tools --dry-run --json`, then create the
+   files and follow the composition, snapshot, and policy steps.
 3. Keep explicit wiring visible in `app/server/routes.py`,
    `app/server/runtime.py`, `app/infra/port_wiring.py`, and
    `app/server/asgi.py`, plus `app/server/jobs.py`, `app/server/tasks.py`,
@@ -831,372 +829,6 @@ jobs:
           fi
 """
 
-_TOOLS_SNAPSHOT = """\
-{
-  "schema_version": 1,
-  "tools": []
-}
-"""
-
-_JOBS_SNAPSHOT = """\
-{
-  "jobs": [],
-  "schema_version": 1
-}
-"""
-
-_EVALUATIONS_SNAPSHOT = """\
-{
-  "evaluations": [],
-  "schema_version": 1
-}
-"""
-
-_OPENAPI_SNAPSHOT = """\
-{
-  "components": {
-    "schemas": {
-      "ErrorResponse": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "details": {},
-          "message": {
-            "type": "string"
-          },
-          "request_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "ErrorResponse",
-        "type": "object"
-      },
-      "Todo": {
-        "properties": {
-          "completed": {
-            "title": "Completed",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "completed"
-        ],
-        "title": "Todo",
-        "type": "object"
-      }
-    }
-  },
-  "info": {
-    "title": "__APP_NAME__",
-    "version": "0.1.0"
-  },
-  "openapi": "3.1.0",
-  "paths": {
-    "/todos": {
-      "get": {
-        "operationId": "list_todos",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Todo"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "INTERNAL_SERVER_ERROR"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "INTERNAL_SERVER_ERROR: Internal server error",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "create_todo",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "examples": {
-                "create": {
-                  "value": {
-                    "title": "Buy milk"
-                  }
-                }
-              },
-              "schema": {
-                "properties": {
-                  "title": {
-                    "minLength": 1,
-                    "title": "Title",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "title"
-                ],
-                "title": "CreateTodo",
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "created": {
-                    "value": {
-                      "completed": false,
-                      "id": "todo_123",
-                      "title": "Buy milk"
-                    }
-                  }
-                },
-                "schema": {
-                  "properties": {
-                    "completed": {
-                      "title": "Completed",
-                      "type": "boolean"
-                    },
-                    "id": {
-                      "title": "Id",
-                      "type": "string"
-                    },
-                    "title": {
-                      "title": "Title",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "title",
-                    "completed"
-                  ],
-                  "title": "Todo",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful response",
-            "headers": {
-              "Location": {
-                "required": true,
-                "schema": {
-                  "title": "Location",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "REQUEST_TOO_LARGE"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "REQUEST_TOO_LARGE: Request body too large",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "UNSUPPORTED_MEDIA_TYPE"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "UNSUPPORTED_MEDIA_TYPE: Request media type does not match the contract",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "VALIDATION_ERROR"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "VALIDATION_ERROR: Request validation failed",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "enum": [
-                            "INTERNAL_SERVER_ERROR"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "INTERNAL_SERVER_ERROR: Internal server error",
-            "headers": {
-              "x-tenchi-error-source": {
-                "description": "Error source.",
-                "required": true,
-                "schema": {
-                  "enum": [
-                    "framework"
-                  ],
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-"""
-
 _CORE_FILES: dict[str, str] = {
     "pyproject.toml": _PYPROJECT,
     "tenchi.toml": _VERIFICATION_POLICY,
@@ -1205,7 +837,7 @@ _CORE_FILES: dict[str, str] = {
     ".mcp.json": _MCP_JSON,
     ".gitignore": _GITIGNORE,
     ".github/workflows/ci.yml": _CI_WORKFLOW,
-    "openapi.json": _OPENAPI_SNAPSHOT,
+    "openapi.json": OPENAPI_SNAPSHOT,
     "app/__init__.py": "",
     "app/features/__init__.py": "",
     "app/features/todos/__init__.py": "",
@@ -1234,26 +866,36 @@ _CORE_FILES: dict[str, str] = {
 }
 
 
-# Files that only the full layout renders: one composition module, snapshot,
-# and snapshot test per optional capability, plus the six-stage policy.
-_FULL_ONLY_FILES: dict[str, str] = {
-    "tenchi.toml": _FULL_VERIFICATION_POLICY,
-    "jobs.json": _JOBS_SNAPSHOT,
-    "tools.json": _TOOLS_SNAPSHOT,
-    "evaluations.json": _EVALUATIONS_SNAPSHOT,
+# New and existing apps use the same files. Only new apps render the policy.
+_CAPABILITY_FILES: dict[str, dict[str, str]] = {
+    "jobs": {
+        "app/server/jobs.py": _SERVER_JOBS,
+        "jobs.json": JOBS_SNAPSHOT,
+        "tests/test_job_snapshot.py": _JOBS_TEST,
+    },
+    "tools": {
+        "app/server/tools.py": _SERVER_TOOLS,
+        "tools.json": TOOLS_SNAPSHOT,
+        "tests/test_tool_snapshot.py": _TOOLS_TEST,
+    },
+}
+ADOPTABLE_CAPABILITIES = tuple(_CAPABILITY_FILES)
+
+_FULL_FILES: dict[str, str] = {
+    **_CAPABILITY_FILES["jobs"],
+    **_CAPABILITY_FILES["tools"],
+    "tenchi.toml": _VERIFICATION_POLICY
+    + "jobs = true\ntools = true\nevaluations = true\n",
+    "evaluations.json": EVALUATIONS_SNAPSHOT,
     "app/features/todos/evaluations.py": (
         '"""Application-owned evaluations for the todos feature."""\n\n'
         "from tenchi.evaluations import evaluation_group\n\n"
         "evaluations = evaluation_group()\n"
     ),
     "app/server/evaluations.py": _SERVER_EVALUATIONS,
-    "app/server/jobs.py": _SERVER_JOBS,
     "app/server/preflight.py": _SERVER_PREFLIGHT,
     "app/server/tasks.py": _SERVER_TASKS,
-    "app/server/tools.py": _SERVER_TOOLS,
-    "tests/test_job_snapshot.py": _JOBS_TEST,
     "tests/test_evaluation_snapshot.py": _EVALUATIONS_TEST,
-    "tests/test_tool_snapshot.py": _TOOLS_TEST,
 }
 
 # Optional feature files keyed by the server composition module that binds
@@ -1277,16 +919,29 @@ def present_capabilities(root: Path) -> dict[str, Path]:
     return present
 
 
-def app_files(app_name: str, *, full: bool = False) -> dict[str, str]:
+def app_files(
+    app_name: str, *, full: bool = False, capabilities: Iterable[str] = ()
+) -> dict[str, str]:
     """Return the scaffold as a mapping of relative path to file content.
 
     The default layout composes routes, a context, and an ASGI application.
     ``full=True`` adds the composition module, snapshot, snapshot test, and
-    ``tenchi.toml`` stage for every optional capability.
+    ``tenchi.toml`` stage for every optional capability. Otherwise only the
+    explicitly selected jobs and tools groups get those files and stages.
     """
+    selected = set(capabilities)
+    if full and selected:
+        raise ValueError("choose --full or individual application capabilities")
+    unknown = selected.difference(ADOPTABLE_CAPABILITIES)
+    if unknown:
+        raise ValueError(f"unsupported application capabilities: {sorted(unknown)}")
     files = dict(_CORE_FILES)
     if full:
-        files.update(_FULL_ONLY_FILES)
+        files.update(_FULL_FILES)
+    for name in ADOPTABLE_CAPABILITIES:
+        if name in selected:
+            files.update(capability_files(name))
+            files["tenchi.toml"] += f"{name} = true\n"
     return {
         path: content.replace("__APP_NAME__", app_name)
         .replace("__APP_ENV_PREFIX__", app_name.upper())
@@ -1410,14 +1065,10 @@ def feature_files(
 
 
 def capability_files(name: str) -> dict[str, str]:
-    """Return the files for adopting application tools in an existing app."""
-    if name != "tools":
+    """Use the same composition and evidence files as the full starter."""
+    if name not in ADOPTABLE_CAPABILITIES:
         raise ValueError(f"unsupported application capability: {name!r}")
-    return {
-        "app/server/tools.py": _SERVER_TOOLS,
-        "tools.json": _TOOLS_SNAPSHOT,
-        "tests/test_tool_snapshot.py": _TOOLS_TEST,
-    }
+    return _CAPABILITY_FILES[name].copy()
 
 
 _USE_CASE = """\
