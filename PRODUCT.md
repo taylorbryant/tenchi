@@ -110,11 +110,16 @@ in realistic development work.
 Favor consolidation and demonstrated workflow improvements over adding new
 capabilities. Build on the selective capability support in Tenchi 0.19:
 
-- Reduce empty generated files and make application capabilities easier to
-  adopt selectively, while retaining the default coding-agent tooling. The
-  0.19 release provides explicit per-feature `--with` selection and
-  `make capability tools`; evaluate that adoption path before extending the
-  generator to other capabilities.
+- Keep feature selection independent from application setup and retain the
+  default coding-agent tooling. In the [adoption walkthrough](benchmarks/agent_changes/adoption.md),
+  adding jobs to a minimal starter required copying three files that tool
+  users could generate. The 0.21 work reuses the same templates and policy
+  stages for both capabilities. Require similar evidence before extending
+  generation to other capabilities.
+- Help reviewers trace a port change to affected use cases, adapters, and
+  tests. Bound the map projection to known relationships and retain evidence
+  for each edge. Reviewers still need to check unresolved references and
+  verify behavior.
 - Keep the todos teaching path focused on the core model; demonstrate advanced
   behavior where taskboard and Fieldnotes give it a concrete application use.
 - Separate large internal modules along existing responsibilities while

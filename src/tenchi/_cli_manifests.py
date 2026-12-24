@@ -12,6 +12,7 @@ from ._job_operations import (
     job_list_result,
     load_job_group,
 )
+from ._manifest_target import MissingCapabilityError
 from ._openapi_operations import (
     OperationError,
     read_git_snapshot,
@@ -101,8 +102,12 @@ def run_jobs_command(
         return render_operation_error(
             operation="jobs",
             code="TENCHI_CLI_TARGET_LOAD_FAILED",
-            message="Could not load the configured background-job target.",
-            details={"target": target},
+            message=str(exc)
+            if isinstance(exc, MissingCapabilityError)
+            else "Could not load the configured background-job target.",
+            details={"target": target, "next_step": exc.preview}
+            if isinstance(exc, MissingCapabilityError)
+            else {"target": target},
             as_json=structured,
             human_message=f"tenchi jobs: {exc}",
         )
@@ -176,8 +181,8 @@ def _check_job_snapshot(
         )
     print(file=sys.stderr)
     fail(
-        f"Run the same command with --write {path} instead of --check "
-        "to accept this change."
+        f"Review compatibility with --diff {path} in place of --check. "
+        f"Use --write {path} only after reviewing the changes."
     )
     return 1
 
@@ -352,8 +357,12 @@ def run_tools_command(
         return render_operation_error(
             operation="tools",
             code="TENCHI_CLI_TARGET_LOAD_FAILED",
-            message="Could not load the configured application-tool target.",
-            details={"target": target},
+            message=str(exc)
+            if isinstance(exc, MissingCapabilityError)
+            else "Could not load the configured application-tool target.",
+            details={"target": target, "next_step": exc.preview}
+            if isinstance(exc, MissingCapabilityError)
+            else {"target": target},
             as_json=structured,
             human_message=f"tenchi tools: {exc}",
         )
@@ -432,8 +441,8 @@ def _check_tool_snapshot(
         print(diff, file=sys.stderr, end="" if diff.endswith("\n") else "\n")
     print(file=sys.stderr)
     fail(
-        f"Run the same command with --write {path} instead of --check "
-        "to accept this change."
+        f"Review compatibility with --diff {path} in place of --check. "
+        f"Use --write {path} only after reviewing the changes."
     )
     return 1
 

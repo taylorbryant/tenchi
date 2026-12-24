@@ -18,7 +18,7 @@ from mcp.types import Annotations, ToolAnnotations
 from pydantic import Field
 
 from . import __version__
-from ._app_map import map_app, project_app_map
+from ._app_map import MapSelectionError, map_app, project_app_map
 from ._app_map_models import AppMapNodeKind, AppMapPayload
 from ._capability_operations import make_capability_result
 from ._checks import CheckCancelled, run_check
@@ -281,13 +281,14 @@ def build_mcp_server(options: McpServerOptions) -> MCPServer[dict[str, Any]]:
         name="app_map",
         description=(
             "Return Tenchi's deterministic, source-backed application graph. "
-            "Project by feature or node kind to keep agent context focused."
+            "Select a feature or pass a node ID as impact. Filter by kinds last."
         ),
         annotations=_READ_ONLY,
     )
     async def app_map(  # pyright: ignore[reportUnusedFunction]
         feature: str | None = None,
         kinds: list[AppMapNodeKind] | None = None,
+        impact: str | None = None,
     ) -> AppMapPayload:
         def operation() -> AppMapPayload:
             group = load_route_group(root, options.api_routes)
@@ -315,7 +316,12 @@ def build_mcp_server(options: McpServerOptions) -> MCPServer[dict[str, Any]]:
                     raise OperationError(
                         f"unknown feature {feature!r}; available features: {choices}"
                     )
-            return project_app_map(result, feature=feature, kinds=kinds).as_dict()
+            try:
+                return project_app_map(
+                    result, feature=feature, kinds=kinds, impact=impact
+                ).as_dict()
+            except MapSelectionError as exc:
+                raise OperationError(str(exc)) from exc
 
         return await call(operation)
 
@@ -659,7 +665,7 @@ def build_mcp_server(options: McpServerOptions) -> MCPServer[dict[str, Any]]:
     @server.tool(
         name="make_preview",
         description=(
-            "Preview a Tenchi feature, use-case, or tools-capability generator. "
+            "Preview a feature, use case, or application capability (jobs or tools). "
             "Feature previews include only explicitly selected capabilities "
             "(tasks, jobs, tools, evaluations). The result performs "
             "normal validation and lists files and wiring steps but never writes. "
@@ -920,15 +926,16 @@ def _fallback_agent_instructions() -> str:
     return """# Tenchi project workflow
 
 1. Run `app_map` for the affected feature and inspect diagnostics and unresolved
-   relationships before editing.
+   relationships before editing. Use `impact` with a node ID for a focused
+   follow-up map.
 2. Use `make_preview` before creating framework-shaped files. When a use-case
    contract exists, pass `from_contract` to derive its boundary signature. Pass
    `base_ref` when the result should include a change plan, then retain its
    `plan_id` outside the edited worktree. Keep the generated test function name
    when replacing its body; the plan binds execution evidence to that target.
    For a feature, pass an explicit `capabilities` list to select optional files.
-   To adopt application tools, preview `artifact: "capability", name: "tools"`
-   and follow its composition, snapshot, and verification-policy instructions.
+   Preview `artifact: "capability", name: "jobs"` or `name: "tools"` and
+   follow its composition, snapshot, and verification-policy instructions.
 3. Keep contracts at the boundary, behavior in async use cases, infrastructure
    behind protocols, and wiring explicit in the server composition root.
 4. Run `check` after a coherent change.

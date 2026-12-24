@@ -93,6 +93,8 @@ jobs:
             --dry-run --json
           uv run tenchi check
           uv run tenchi make feature invoices --with jobs --with tools
+          uv run tenchi make capability jobs --dry-run --json
+          uv run tenchi make capability jobs --json
           uv run tenchi make capability tools --dry-run --json
           uv run tenchi make capability tools --json
           uv run python - <<'PY'
@@ -100,9 +102,15 @@ jobs:
 
           policy = Path("tenchi.toml")
           policy.write_text(
-              policy.read_text().replace("[verify]\n", "[verify]\ntools = true\n")
+              policy.read_text() + "jobs = true\ntools = true\n"
           )
           PY
+          uv run tenchi check
+          cd "$smoke_dir"
+          "$smoke_dir/venv/bin/tenchi" new generated_selective_app --with jobs --with tools
+          cd "$smoke_dir/generated_selective_app"
+          uv add "$wheel"
+          uv run tenchi map --impact port:todos.TodoRepository --json
           uv run tenchi check
           cd "$smoke_dir"
           "$smoke_dir/venv/bin/tenchi" new generated_full_app --full

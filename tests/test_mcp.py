@@ -181,6 +181,13 @@ async def test_mcp_inspection_and_preview_tools_return_versioned_results() -> No
         app_map = await session.call_tool(
             "app_map", {"feature": "todos", "kinds": ["contract", "route"]}
         )
+        impact = await session.call_tool(
+            "app_map", {"impact": "port:todos.TodoRepository", "kinds": ["route"]}
+        )
+        unknown_impact = await session.call_tool("app_map", {"impact": "missing"})
+        combined = await session.call_tool(
+            "app_map", {"impact": "port:todos.TodoRepository", "feature": "todos"}
+        )
         doctor = await session.call_tool("doctor", {})
         preflight = await session.call_tool("preflight", {})
         evaluations = await session.call_tool("evaluation_list", {})
@@ -230,6 +237,10 @@ async def test_mcp_inspection_and_preview_tools_return_versioned_results() -> No
         "route",
     }
     assert app_map.structured_content["summary"]["features"] == 0
+    assert impact.structured_content is not None
+    assert "route:POST /todos" in {n["id"] for n in impact.structured_content["nodes"]}
+    assert impact.structured_content["edges"] == []
+    assert unknown_impact.is_error and combined.is_error
 
     assert doctor.is_error is False
     assert doctor.structured_content is not None

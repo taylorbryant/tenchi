@@ -4158,6 +4158,18 @@
             "default": null,
             "title": "Feature"
           },
+          "impact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Impact"
+          },
           "kinds": {
             "anyOf": [
               {

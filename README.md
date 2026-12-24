@@ -46,6 +46,10 @@ tests, and OpenAPI checks. It also includes `AGENTS.md`, project-local MCP
 configuration, and `tenchi.toml` so people, agents, and CI share the
 same application conventions and verification requirements.
 
+With Tenchi 0.21 (in development), `tenchi new my_app --with jobs` adds an empty
+job group, snapshot, test, and verification stage. Use `--with tools` for
+application tools or combine both flags. `--full` includes all optional modules.
+
 Call the generated todos API from another terminal:
 
 ```shell
@@ -62,7 +66,9 @@ follows this request through the generated code and makes one behavior change.
 ## Make a reviewable change
 
 1. Inspect the affected feature with `uv run tenchi map --feature todos` and
-   read the source and tests it identifies.
+   read the source and tests it identifies. In 0.21, copy a node ID from
+   `tenchi map --json` to focus on related code, for example
+   `tenchi map --impact port:todos.TodoRepository`.
 2. Declare the boundary in a contract and preview generated files with
    `tenchi make ... --dry-run` before creating them.
 3. Implement behavior in plain Python, wire dependencies explicitly, and
@@ -224,10 +230,11 @@ The core model stays the same as the application grows:
   and report the tool name and issue types without logging rejected input.
 
 Adopt these runtime capabilities individually. Select optional feature modules
-with `tenchi make feature invoices --with jobs --with tools`. Preview tools
-adoption with `tenchi make capability tools --dry-run --json`, then follow its
-composition and verification-policy instructions. `tenchi new --full` includes
-all optional composition modules when you need that starting point.
+with `tenchi make feature invoices --with jobs --with tools`. In an existing
+app, preview `tenchi make capability tools --dry-run --json` or, in 0.21,
+`tenchi make capability jobs --dry-run --json`. Run the command without
+`--dry-run` and follow its wiring, manifest review, and policy steps. The
+generator leaves existing source files and `tenchi.toml` untouched.
 
 Jobs, tasks, tools, and `execute()` call functions with `request` and `context`.
 For a use case that also requires HTTP-specific `params`, `query`, or `headers`,
