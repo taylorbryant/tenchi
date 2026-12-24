@@ -17,6 +17,10 @@ structure, implement behavior, and review checks and compatibility evidence.
 > **Pre-1.0 software.** Minor releases may change public APIs. Read
 > [stability and releases](https://tenchi.io/stability) before adopting Tenchi
 > for a long-lived service.
+>
+> **Upgrading to 0.20** — In direct `ToolRunner.call()` handlers, catch
+> `tenchi.ToolInputError` in place of Pydantic's `ValidationError`. See
+> [tool error handling](https://tenchi.io/tools) for the safe issue fields.
 
 [Documentation](https://tenchi.io/) ·
 [First application](https://tenchi.io/getting-started) ·

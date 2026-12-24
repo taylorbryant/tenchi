@@ -5,12 +5,18 @@ All notable changes to Tenchi are documented here. The format follows
 [Semantic Versioning](https://semver.org/) with pre-1.0 semantics: minor
 versions may change the public API.
 
-## [Unreleased]
+## [0.20.0] - 2026-12-24
 
 ### Added
 
 - `tenchi.ToolInputError` exposes the registered tool name and a tuple of
   validation issue types without rejected values, field paths, or messages.
+- Application-tool baseline adoption now has the same explicit overrides as
+  jobs and evaluations: `tools --diff-ref --allow-missing-baseline` and
+  `verify --allow-missing-tool-baseline`, plus matching coding-agent MCP
+  inputs. Missing baselines record `tool manifest baseline` metadata; invalid
+  refs, malformed baselines, and current snapshot drift still fail. These
+  optional MCP inputs are additive updates to agent protocol version 13.
 
 ### Changed
 
@@ -55,12 +61,6 @@ versions may change the public API.
   `main` using the commit before the push, including multi-commit pushes.
   Initial pushes explicitly run local checks only; unavailable historical
   commits fail CI instead of falling back to an equality check.
-- Application-tool baseline adoption now has the same explicit overrides as
-  jobs and evaluations: `tools --diff-ref --allow-missing-baseline` and
-  `verify --allow-missing-tool-baseline`, plus matching coding-agent MCP
-  inputs. Missing baselines record `tool manifest baseline` metadata; invalid
-  refs, malformed baselines, and current snapshot drift still fail. These
-  optional MCP inputs are additive updates to agent protocol version 13.
 - Every pytest step launched by `check` and `verify` clears inherited
   `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and `PYTHONPATH`. Ambient collection-only
   or selection options can no longer produce a passing check without running
