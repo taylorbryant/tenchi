@@ -58,6 +58,12 @@ acceptance, and `tenchi verify` durations. File counts include new files and
 snapshots. Every replay compared the same changed paths and bytes for a given
 task. The generated starter documentation itself differs between revisions.
 
+As a cross-check, I timed `tenchi verify --base-ref HEAD --json` alone in each
+completed workspace. After the local framework suite finished, all 15 pairs
+passed, alternating which revision ran first. The median paired difference
+(development minus 0.20.0) was −0.065 seconds. These repeated checks use the
+same applications and do not increase the independent trial count.
+
 ## Limits
 
 These were scripted walkthroughs on one machine with Python 3.14.6. An

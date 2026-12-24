@@ -116,7 +116,14 @@ def map_app(
     nodes = tuple(sorted(builder.nodes.values(), key=lambda node: (node.kind, node.id)))
     edges = tuple(
         sorted(
-            builder.edges.values(),
+            # A namespace package can contribute registered routes and other
+            # boundaries without a discoverable feature node. Only publish
+            # relationships whose endpoints exist in the completed graph.
+            (
+                edge
+                for edge in builder.edges.values()
+                if edge.source in builder.nodes and edge.target in builder.nodes
+            ),
             key=lambda edge: (
                 edge.kind,
                 edge.source,

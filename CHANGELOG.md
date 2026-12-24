@@ -27,6 +27,11 @@ versions may change the public API.
   templates from application code, and shared the job and tool group loader.
   Public Python APIs and result shapes are unchanged.
 
+### Fixed
+
+- Application maps retain registered routes in namespace packages and omit
+  ownership edges when the feature has no corresponding node.
+
 ## [0.20.0] - 2026-12-24
 
 ### Added

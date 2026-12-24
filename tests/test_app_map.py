@@ -796,6 +796,26 @@ def test_map_cli_rejects_unknown_features_and_kinds() -> None:
     assert "unknown app-map node kind 'widget'" in kind.stderr
 
 
+def test_namespace_feature_keeps_route_impact_without_a_missing_owner(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "sample"
+    shutil.copytree(EXAMPLE_DIR, root)
+    (root / "app/features/todos/__init__.py").unlink()
+    routes = load_route_group(root, "app.server.routes:api_routes")
+    result = map_app(root, routes)
+    focused = project_app_map(result, impact="route:POST /todos")
+    for graph in (result, focused, project_app_map(result, feature="todos")):
+        ids = {node.id for node in graph.nodes}
+        assert "feature:todos" not in ids
+        assert {
+            "route:POST /todos",
+            "use-case:todos.create_todo",
+            "contract:todos.create_todo_contract",
+        } <= ids
+        assert all({e.source, e.target} <= ids for e in graph.edges)
+
+
 def test_impact_follows_repository_callers_tests_and_adapters() -> None:
     result = _tenchi("map", "--impact", "port:todos.TodoRepository", "--json")
     assert result.returncode == 0, result.stderr
