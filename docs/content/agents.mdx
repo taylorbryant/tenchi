@@ -1,409 +1,53 @@
-import { Callout } from "@/components/callout";
+# Coding agents
 
-# Let an agent change your backend
+Give a coding agent a concrete behavior to change. The starter includes `AGENTS.md` and a project-local [MCP configuration](/mcp). For a list of guides an agent can read, use [llms.txt](https://tenchi.io/llms.txt).
 
-Tenchi's development workflow gives people and agents deterministic
-inspection, previewable generation, structured checks, and historical
-verification. An MCP-aware agent can access those operations directly through
-the [Tenchi MCP server](/mcp); an agent with filesystem and shell access can
-use the equivalent CLI workflow.
+## Try a task
 
-You remain in control because contracts, use cases, ports, and composition stay
-in ordinary Python files. The agent inspects evidence, edits those files
-directly, and runs the same checks you use locally and in CI.
+Commit the [starter app](/getting-started) with its snapshots. Save the commit before editing.
 
-## Give an agent a Tenchi task
+```shell
+BASE_REF=$(git rev-parse HEAD)
+```
 
-Generated applications include an `AGENTS.md`, so most agents will discover
-the local rules automatically. For an explicit first instruction, adapt this
-prompt:
+Give your agent this prompt.
 
 ```text
-Read AGENTS.md before editing. Run `uv run tenchi map` for the affected feature
-and inspect its diagnostics and unresolved references. Explain the intended
-files and relationships before changing them. Preview any generated structure
-with the applicable command:
-`uv run tenchi make feature <name> --dry-run --json`
-`uv run tenchi make use-case <feature> <name> --dry-run --json`
-Implement the change without hiding explicit wiring, then run
-`uv run tenchi check`.
-If a contract changed, run the OpenAPI compatibility diff before updating its
-snapshot. If a durable job changed, run the job compatibility diff before
-updating `jobs.json`. If an application tool changed, run the tool
-compatibility diff before updating `tools.json`. If an evaluation policy
-changed, run the evaluation compatibility diff before updating
-`evaluations.json`.
-When generated structure needs its own completion evidence, create a change
-plan with `--plan` and retain its reported `plan_id`. Finish with
-`uv run tenchi verify --base-ref <historical-ref> --json`, adding
-`--change-plan <path>` if a plan was created. Use that plan's baseline commit
-when present, and report the receipt with the files changed. Review behavior
-and test assertions against the requirement. Do not weaken `tenchi.toml` to
-make a failing requirement disappear.
+Read AGENTS.md. Reject todo titles made entirely of spaces.
+Add a test for a rejected title and one for a valid title.
+Inspect the todos feature first. Show me any API changes
+before updating snapshots. Run tenchi check when finished.
 ```
 
-If you already know the feature, include its name in the task so the agent can
-start with `uv run tenchi map --feature <name> --json` instead of loading the
-complete application graph.
-
-## What Tenchi provides
-
-| Design choice | What it gives an agent |
-| --- | --- |
-| Canonical application structure | Predictable locations for contracts, behavior, ports, policies, adapters, and composition |
-| `AGENTS.md` in every generated app | Repository-local placement rules, dependency direction, and a validation loop |
-| `tenchi.toml` in every generated app | A protected, repository-owned declaration of the evidence required before a change is done |
-| `.mcp.json` in every generated app | Project-local registration for Tenchi's MCP tools and instructions resource |
-| `tenchi map --json` | A versioned graph with stable node IDs, source locations, registration state, and relationship evidence |
-| `tenchi task list --json` | Validated operational task names and their input/output JSON Schemas |
-| `tenchi eval list --json` | Evaluation names, case names and schemas, thresholds, timeouts, and budgets without case inputs |
-| `tenchi make <artifact> ... --dry-run --json` | A mutation preview with the files and follow-up wiring steps before anything is written; contract-driven previews can include a prospective change plan |
-| Contract-driven change plans | A record of the requested use case, its baseline, generated paths, and the conditions that must hold when it is finished; its [plan ID](/change-plans#verification-terms) is derived from its content |
-| `tenchi doctor --json` | Stable diagnostic codes and source locations for architectural violations |
-| `tenchi tools --json` | Registered machine-facing names, schemas, errors, and safety annotations |
-| `tenchi jobs --json` | Registered durable job names and payload schemas without queued values |
-| `tenchi check --json` | One bounded, complete result for formatting, linting, types, tests, architecture, and boundary snapshot drift |
-| `tenchi verify --base-ref <ref> --json` | One [receipt](/change-plans#verification-terms) for the finished tree: source digest, baseline commit, policy requirements, checks, architecture, and all four compatibility reports |
-| `tenchi preflight --json` | Redacted, timeout-bounded results for the application's chosen environment checks |
-| OpenAPI compatibility commands | A historical contract baseline that an agent cannot accidentally replace and then compare to itself |
-| Job compatibility commands | A directional schema comparison of what the new consumer accepts against historical message contracts |
-| Tool compatibility commands | Compatibility evidence for declared inputs, outputs, errors, and safety annotations; annotations do not prove runtime safety |
-| Evaluation compatibility commands | A comparison of cases, metrics, thresholds, timeouts, budgets, and suite kinds without running evaluators or exposing case inputs |
-
-A passing receipt establishes the evidence it reports; it does not establish
-business correctness or the quality of assertions.
-
-Tenchi's documentation is also published as [/llms.txt](/llms.txt) for compact
-navigation and [/llms-full.txt](/llms-full.txt) for the complete guide.
-
-## Use the recommended working loop
-
-### 1. Read the local rules
-
-Start with the generated `AGENTS.md`. It describes the application's file
-layout, allowed dependency direction, explicit composition points, error and
-authorization conventions, and the commands that define done.
-
-Tell the agent to follow those repository instructions ahead of generic
-framework advice; your application may add stricter local conventions.
-
-### 2. Map before reading broadly
+## Inspect and preview
 
 ```shell
-uv run tenchi map --json
-uv run tenchi map --feature notes --json
-uv run tenchi map --feature notes \
-  --kind contract,route,use-case,policy,port,adapter --json
-```
-
-The complete map combines source declarations with composed API routes,
-operational tasks, background jobs, application tools, and evaluations. A
-feature projection retains directly connected shared and cross-feature nodes,
-giving an agent a bounded starting context without hiding dependencies that
-cross the feature directory.
-
-In Tenchi 0.21 (in development), use an exact node ID for a closer look.
-For example, `uv run tenchi map --impact port:todos.TodoRepository --json`
-shows implementations, use cases, bindings, and related tests to review.
-Check the full graph for unresolved references before narrowing the view.
-
-Inspect these fields before editing:
-
-- `nodes` identify concepts and their source declarations. Runtime-bound kinds
-  such as contracts, routes, jobs, tasks, tools, evaluations, use cases, and
-  adapters become `registered` when composition reaches them; source-only
-  declarations remain `declared`.
-- `edges` explain ownership, route bindings, dependencies, authorization,
-  implementations, and feature tests. Evidence points to the source that
-  supports each relationship.
-- `confidence` is `exact` when the relationship is directly proven and
-  `inferred` when it follows a documented naming convention.
-- `diagnostics` embeds the current doctor findings.
-- `unresolved` records relationships the analyzer could not prove. Treat these
-  as missing context, not as permission to assume the dependency is absent.
-
-Node IDs, result keys, and diagnostic codes are stable within the declared
-`schema_version`. If your tooling parses the JSON directly, check that version
-before relying on the rest of the result. Additive fields may appear within
-the same version. When you encounter an unsupported version, update the
-integration before interpreting its results. See [upgrade guidance](/stability)
-for the versioned public surfaces.
-
-### 3. Preview generated structure
-
-```shell
+uv run tenchi map --feature todos --json
 uv run tenchi make feature notes --dry-run --json
-uv run tenchi make use-case notes create_note --dry-run --json
-uv run tenchi make use-case notes create_note \
-  --from-contract app.features.notes.contracts:create_note_contract \
-  --dry-run --json
 ```
 
-Dry runs perform the same naming and conflict validation as a real generation
-without writing files. The result lists every planned path and the explicit
-wiring steps that remain app-owned.
+Use `uv run tenchi map --json` for the whole app. The map points to definitions, bindings and tests. Follow unresolved references in the source. The second command previews a separate feature without creating it. Generators leave existing files and wiring to you.
 
-Select optional modules per feature, for example
-`tenchi make feature invoices --with jobs --with tools --dry-run --json`.
-Existing server modules do not opt a new feature into those capabilities.
-To add application tools, preview `tenchi make capability tools --dry-run
---json`. In Tenchi 0.21, use `tenchi make capability jobs --dry-run --json`
-for jobs. After generation, complete the feature bindings, server composition,
-manifest review, and verification-policy steps. Existing files are never
-overwritten.
-
-When a contract exists, prefer `--from-contract`. The preview derives the
-boundary parameters and return type from the loaded declaration, so an agent
-does not have to transcribe the contract into a second signature. It also
-rejects declarations that cannot be bound as routes or represented in OpenAPI.
-After generation, `# tenchi: incomplete` markers and the generated failing test
-keep `check` red until the agent implements and tests the behavior. Remove the
-markers only when their placeholders have been replaced.
-
-After accepting the preview, run the command without `--dry-run`. Generators
-create files but do not rewrite route or infrastructure modules. The agent must
-make those composition changes in the application files, where you can review
-them.
-
-When the requested structure itself should be verified, create the files and
-plan together:
+To focus on the repository port, copy its node ID from the map.
 
 ```shell
-uv run tenchi make use-case notes create_note \
-  --from-contract app.features.notes.contracts:create_note_contract \
-  --plan .tenchi/changes/create-note.json \
-  --base-ref origin/main --json
+uv run tenchi map --impact port:todos.TodoRepository
 ```
 
-Retain the returned `plan_id` outside the edited worktree, such as in the task
-or orchestrator state. The final receipt reports the ID it verified. See
-[verify a generated change](/change-plans) for the exact completion conditions and the
-limits of this proof.
+## Review the result
 
-### 4. Edit through the application boundaries
-
-Follow the [application architecture](/architecture) rather than placing code
-where it is merely convenient:
-
-- Contracts own the HTTP boundary.
-- Plain async use cases own behavior.
-- Pure policies own authorization decisions.
-- Feature-owned protocols define infrastructure needs.
-- Adapters implement those ports under `app/infra/`.
-- Server modules explicitly compose routes, contexts, hooks, and concrete
-  adapters.
-
-If the graph and the task disagree, inspect the source evidence and unresolved
-references before expanding the edit. `tenchi map` is an orientation tool, not
-a substitute for reading the definitions that will change.
-
-### 5. Validate once, completely
+From the same shell, check the diff and the verification result.
 
 ```shell
+git diff
 uv run tenchi check --json
+uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-In 0.21 (in development), the `policy` step reports an invalid `tenchi.toml`
-or missing `[verify]` entries for jobs, tools, or evaluations. Declare each
-adopted capability in the same change. This step works without a Git baseline.
+Look for a test that actually sends spaces. Rejecting input that used to work can break callers. Review [compatibility](/openapi) before accepting any snapshot change.
 
-Check runs every step even after one fails, so you receive a complete repair
-list in one pass. Each step reports its command, exit code, duration, bounded
-standard output and error output, and whether either stream was truncated.
+A passing result records checks and compatibility against that commit. You decide whether the assertions cover the task. A [change plan](/change-plans) also checks the wiring and execution of a generated test.
 
-Treat `ok: false` as unfinished work. Do not stop after fixing only the first
-failed step, and do not silently weaken Ruff, Pyright, pytest, doctor, or the
-OpenAPI, job-message, application-tool, or evaluation-policy snapshots to make the
-aggregate pass.
+## Before deployment
 
-### 6. Compare boundary changes historically
-
-For a contract change, compare before replacing the snapshot:
-
-```shell
-uv run tenchi openapi --diff openapi.json
-
-uv run tenchi openapi --diff-ref origin/main --snapshot openapi.json
-```
-
-Breaking and unknown changes fail closed. A baseline from the merge base,
-previous push, or previous release remains meaningful even when the branch also
-updates its committed snapshot. See [OpenAPI and compatibility](/openapi) for
-the complete workflow.
-
-For an application-tool change, use the parallel workflow:
-
-```shell
-uv run tenchi tools --diff tools.json
-uv run tenchi tools \
-  --diff-ref origin/main \
-  --snapshot tools.json
-```
-
-This catches removed tools, narrower inputs, wider outputs, newly possible
-application errors, and less-safe annotations before an agent replaces the
-snapshot. See [Application tools](/tools) for the complete compatibility rules.
-
-For an evaluation-policy change, compare the manifest too; it contains no case
-inputs:
-
-```shell
-uv run tenchi eval snapshot --diff evaluations.json
-uv run tenchi eval snapshot \
-  --diff-ref origin/main \
-  --snapshot evaluations.json
-```
-
-This catches removed cases or metrics, lower thresholds, larger budgets or
-timeouts, reordered cases, and deterministic-to-model changes without running
-providers or exposing case inputs. A missing historical snapshot is an error;
-only a human-authorized first adoption should add `--allow-missing-baseline`,
-and the result must record an `evaluation manifest baseline` metadata change.
-See [AI evaluations](/evaluations) for the complete workflow.
-
-For durable background messages, compare the job manifest before accepting its
-snapshot:
-
-```shell
-uv run tenchi jobs --diff jobs.json
-uv run tenchi jobs --diff-ref origin/main --snapshot jobs.json
-uv run tenchi jobs --write jobs.json
-```
-
-Removing a job or narrowing the payloads its consumer accepts is breaking even
-if the current producer no longer emits the old shape; stored messages may still
-use it.
-
-<Callout type="warning" title="Never replace the snapshot first">
-  Do not use `--write` before reviewing `--diff`. Comparing the generated
-  document or manifest with the snapshot updated in the same change proves
-  equality, not compatibility.
-</Callout>
-
-### 7. Produce the completion receipt
-
-After reviewing and accepting any snapshot updates, verify the finished tree
-against the same historical point. When using a change plan, first set
-`PLAN_BASE_SHA` to its recorded `baseline.commit`; the original ref may have
-moved. Choose the corresponding command:
-
-```shell
-uv run tenchi verify --base-ref origin/main --json
-uv run tenchi verify --base-ref "$PLAN_BASE_SHA" \
-  --change-plan .tenchi/changes/create-note.json --json
-```
-
-See [verifying a generated change](/change-plans#verify-the-requested-structure)
-for the complete plan workflow.
-
-The receipt contains the resolved commit, current and historical
-`tenchi.toml` requirements, complete check result, application summary,
-diagnostics, unresolved relationships, and evidence for OpenAPI, jobs, tools,
-and evaluations. It distinguishes passed, failed, skipped, not configured, and
-not verifiable stages. It passes only when the policy was not weakened, every
-enforced requirement passes, and the map has no diagnostics or unresolved
-relationships. Required compatibility stages reject breaking and unknown
-changes; optional boundaries can be not configured or explicitly skipped
-according to the current and historical policy.
-
-The `source` field identifies the exact application tree with its current
-`HEAD`, SHA-256 digest, and clean-or-dirty state. Tenchi includes tracked and
-nonignored untracked paths below the application root, then rechecks the
-identity after each application-owned stage. If an agent, test, import, or
-concurrent process leaves that tree changed at a verification checkpoint, the
-receipt fails and must be rerun after the edits stop. Git environment variables
-cannot redirect capture to another checkout. Use the project's `.gitignore`
-for runtime artifacts. Machine-local excludes do not remove untracked files
-from the digest, and source links must stay inside the application root.
-
-When a change plan is supplied, the receipt additionally requires the planned
-files, removed incomplete markers, exact registered contract and use case,
-the accepted contract-derived signature, exact route bindings, and a direct
-dependency from the exact generated test function. Keep that function's name
-when replacing its failing body, retain its direct imported use-case binding,
-and avoid decorators that replace the function. The plan also requires the
-callable pytest collects to match that source definition, then requires at least
-one invocation whose setup, call, and teardown all pass; skipped, xfailed,
-xpassed, deselected, failed, errored, uncollected, or ambiguous results fail the
-receipt. It also requires the plan's baseline commit to match the verification
-baseline.
-
-If an agent disables or removes a required stage in `tenchi.toml`, Tenchi
-retains the historical requirement for that run and reports the policy change
-as incompatible. The agent therefore cannot make a difficult check disappear
-in the same change that weakens the policy. Without a policy file, Tenchi's
-built-in policy requires check, architecture, and OpenAPI plus each optional
-boundary whose composition module exists; generated applications commit the
-policy so the repository owns its definition of done.
-
-`verify` complements the diff-before-write review by comparing the configured
-boundaries of the finished tree, including accepted snapshot updates, with
-historical contracts. Use the pull request base, previous push, or previous
-release instead of the branch's current commit.
-
-## Choose JSON or human output
-
-Use `--json` with `map`, `routes`, `doctor`, `make`, `check`, and `verify`.
-Compatibility comparisons use `--diff-format json`, including OpenAPI, jobs,
-tools, and evaluation snapshots:
-
-```shell
-uv run tenchi map --json
-uv run tenchi openapi --diff openapi.json --diff-format json
-uv run tenchi jobs --diff jobs.json --diff-format json
-uv run tenchi tools --diff tools.json --diff-format json
-uv run tenchi eval snapshot --diff evaluations.json --diff-format json
-uv run tenchi verify --base-ref origin/main --json
-```
-
-These modes write one versioned object to stdout, including on expected
-failures. Parse the command's result schema; failures before a normal result
-exists use `operation_error` with a stable `code`. Human and JSON modes
-describe the same operation: use JSON when another tool will make a decision
-and human output when a person is reviewing in a terminal. The [CLI
-reference](/cli) describes the commands and their results.
-
-Failed check steps include bounded output from the project's validation
-commands, and verification includes the same output. Review it before sharing
-reports: Tenchi does not remove sensitive values printed by tests or scripts.
-
-## Know when to inspect the source yourself
-
-The application map is source-backed and conservative. Python permits dynamic
-imports, factories, decorators, and runtime mutation that static analysis may
-not be able to prove. Tenchi reports unresolved relationships rather than
-inventing certainty, and inferred edges remain visibly different from exact
-ones.
-
-The map also does not prove business correctness. An agent still needs to read
-the relevant contract, use case, policy, port, and tests, then rely on the full
-validation loop.
-
-A change plan narrows that limitation but does not remove it. It proves that
-the requested generated structure was completed and connected, and reports
-planned-test execution from the project pytest process. Because project-owned
-plugins and test code share that process, the result is not independent of the
-repository's own code. It also cannot prove that the
-implementation satisfies the product requirement or that its test assertions
-are meaningful. Use externally owned hidden acceptance tests when the code
-producer itself is outside the trust boundary.
-
-Model evaluation execution is intentionally outside `check` and `verify`.
-Those commands still check and compare the declared policy. Let an agent
-inspect suites with `eval list` and `evaluation_diff`, but authorize `eval run`
-separately because it may send application-owned case data to external
-providers and incur cost. The
-agent MCP server follows the same rule: `evaluation_list` is available
-by default, while `evaluation_run` requires `--allow-evaluation-runs`.
-
-<Callout title="Use MCP or the same CLI operations">
-  Generated applications include `.mcp.json` for MCP-aware clients. Agents that
-  only have shell access can follow the same workflow through the CLI and
-  generated `AGENTS.md`; the result schemas and validation semantics stay the
-  same.
-</Callout>
-
-Continue with the [agent MCP guide](/mcp) to connect a client, the [CLI
-reference](/cli) for every command option, or [stability and
-releases](/stability) for the compatibility guarantees around these result
-schemas.
+Only run `uv run tenchi preflight --json` against the intended environment with read-only credentials. [Preflight](/preflight) contacts live dependencies.

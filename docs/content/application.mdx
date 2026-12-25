@@ -1,11 +1,10 @@
-# Write use cases and ports
+# Use cases and ports
 
-Tenchi keeps application behavior independent of HTTP and concrete
-infrastructure.
+A use case is an async function. Pass in the data it needs and an application context containing its dependencies.
 
-## Define an application port
+## Define a port
 
-The feature owns interfaces for the capabilities it needs:
+In `app/features/todos/ports.py`, describe the operations your feature needs.
 
 ```python
 from typing import Protocol
@@ -16,15 +15,12 @@ from .schemas import Todo
 class TodoRepository(Protocol):
     async def create(self, *, title: str) -> Todo: ...
 
-    async def get(self, todo_id: str) -> Todo | None: ...
-
     async def list(self) -> list[Todo]: ...
 ```
 
-Nothing in this interface selects SQLAlchemy, PostgreSQL, an external service,
-or a memory dictionary. Infrastructure makes that decision later.
+## Pass it through the context
 
-## Carry dependencies in context
+In `app/server/context.py`, depend on the protocol. Any object with matching methods can fill this role.
 
 ```python
 from dataclasses import dataclass
@@ -37,12 +33,9 @@ class AppContext:
     todos: TodoRepository
 ```
 
-The context is ordinary application data. It can also carry authenticated
-identity or request-scoped ports. Frozen contexts make enrichment explicit:
-an authentication hook returns `dataclasses.replace(context, user=user)`
-instead of mutating shared state.
+## Write the function
 
-## Write a use case
+In `app/features/todos/use_cases/create_todo.py`, take one argument for each declared input plus `context`.
 
 ```python
 from app.server.context import AppContext
@@ -54,20 +47,14 @@ async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
     return await context.todos.create(title=request.title)
 ```
 
-Use cases are plain async functions. A route-bound function must accept
-`context` and every input source its contract declares: `request`, `params`,
-`query`, or `headers`. It may omit input sources that the contract does not
-declare. The input and return annotations must match the contract; your
-application supplies and type-checks the context.
+The [server](/server) can supply a SQLite repository. A [test](/testing) can supply a memory repository. Neither requires a change to this function.
 
-Functions that accept only `request` and `context` can also bind directly to
-jobs, tasks, and tools. When a function requires HTTP-specific arguments, use
-an [input adapter](/execution#adapt-http-inputs) for those entrypoints.
+## Try an adapter
 
-The return value is application data. HTTP headers and status selection remain
-at the [route and response boundary](/responses).
+This memory adapter also supports `get` for tests that read a single record.
 
-## Implement an adapter
+<details id="memory-repository">
+<summary>app/infra/memory_todo_repository.py</summary>
 
 ```python
 from uuid import uuid4
@@ -91,21 +78,4 @@ class MemoryTodoRepository:
         return list(self._todos.values())
 ```
 
-Static typing verifies that the adapter satisfies `TodoRepository` when it is
-returned from an explicitly annotated wiring function.
-
-## Test without HTTP
-
-```python
-async def test_create_todo() -> None:
-    repository = MemoryTodoRepository()
-    context = AppContext(todos=repository)
-
-    todo = await create_todo(CreateTodo(title="Buy milk"), context)
-
-    assert todo.title == "Buy milk"
-    assert await repository.get(todo.id) == todo
-```
-
-This is the default testing level for business behavior. Add HTTP tests for
-the boundary guarantees that only the composed application can provide.
+</details>

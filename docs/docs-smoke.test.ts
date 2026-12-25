@@ -8,7 +8,9 @@ import {
   getAdjacentDocsRoutes,
   getSectionLabel,
 } from "./lib/docs";
+import { search } from "./lib/search";
 import { cleanPage } from "./scripts/build-llms-txt";
+import { parsePage } from "./scripts/build-search-index";
 
 const docsRoot = import.meta.dir;
 const contentRoot = path.join(docsRoot, "content");
@@ -34,29 +36,30 @@ function headingIds(source: string): Set<string> {
       .trim();
     ids.add(slugger.slug(heading));
   }
+  for (const match of withoutCode(source).matchAll(
+    /^<details id="([^"]+)">/gm,
+  )) {
+    ids.add(match[1]);
+  }
   return ids;
 }
 
 describe("documentation", () => {
-  test("reader journeys remain the primary information architecture", () => {
+  test("navigation keeps each topic in one section", () => {
     expect(docsSections.map((section) => section.label)).toEqual([
-      "Start",
-      "Core",
-      "Develop",
-      "Operate",
-      "AI capabilities",
+      "Get started",
+      "Building an API",
+      "Development",
+      "Background work",
+      "Production",
+      "AI and tools",
       "Reference",
     ]);
-    expect(getSectionLabel("/getting-started")).toBe("Start");
-    expect(getSectionLabel("/contracts")).toBe("Core");
-    expect(getSectionLabel("/agents")).toBe("Develop");
-    expect(getSectionLabel("/mcp")).toBe("Develop");
-    expect(getSectionLabel("/change-plans")).toBe("Develop");
-    expect(getSectionLabel("/openapi")).toBe("Develop");
-    expect(getSectionLabel("/production")).toBe("Operate");
-    expect(getSectionLabel("/ai")).toBe("AI capabilities");
-    expect(getSectionLabel("/ai/")).toBe("AI capabilities");
-    expect(getSectionLabel("/tool-mcp")).toBe("AI capabilities");
+    expect(new Set(docsRoutes.map((r) => r.path)).size).toBe(docsRoutes.length);
+    expect(getSectionLabel("/getting-started")).toBe("Get started");
+    expect(getSectionLabel("/agents")).toBe("Get started");
+    expect(getSectionLabel("/mcp")).toBe("Development");
+    expect(getSectionLabel("/tool-mcp/")).toBe("AI and tools");
   });
 
   test("every registered route has an MDX page", () => {
@@ -69,7 +72,6 @@ describe("documentation", () => {
 
   test("page headings state the task promised by navigation", () => {
     for (const route of docsRoutes) {
-      if (route.path === "/") continue;
       const source = withoutCode(readFileSync(pagePath(route.path), "utf8"));
       expect(source.match(/^#\s+(.+)$/m)?.[1]).toBe(route.title);
     }
@@ -118,6 +120,30 @@ describe("documentation", () => {
     expect(problems).toEqual([]);
   });
 
+  test("search reaches every heading and expandable example", () => {
+    for (const route of docsRoutes) {
+      const source = readFileSync(pagePath(route.path), "utf8");
+      const entries = parsePage(source, {
+        route: route.path,
+        pageTitle: route.title,
+        sectionLabel: getSectionLabel(route.path) ?? "",
+      });
+      const ids = headingIds(source);
+      expect(new Set(entries.map((entry) => entry.headingId)).size).toBe(
+        entries.length,
+      );
+      expect(
+        entries.filter((entry) => entry.headingId && !ids.has(entry.headingId)),
+      ).toEqual([]);
+      expect(entries.length).toBe(ids.size);
+      if (route.path === "/reference") {
+        expect(
+          search(entries, "verify_rate_limit_store")[0]?.entry.headingId,
+        ).toBe("runtime");
+      }
+    }
+  });
+
   test("agent text extraction keeps prose and code", () => {
     const cleaned = cleanPage(
       `# Title\n\nText.\n\n\`\`\`python\nprint(1)\n\`\`\``,
@@ -147,8 +173,10 @@ describe("documentation", () => {
     expect(searchSource).toContain("overscroll-contain");
 
     expect(themeSource).not.toMatch(/[☼◫☾]/);
-    expect(themeSource.match(/<svg/g)?.length).toBe(3);
+    expect(themeSource).toContain("Choose theme");
     expect(navSource).toContain("overscroll-contain");
-    expect(navSource.match(/<NavLinks\s+collapsible/g)?.length).toBe(2);
+    expect(navSource).toContain("showModal()");
+    expect(navSource).toContain("aria-current");
+    expect(navSource.match(/<NavLinks\b/g)?.length).toBe(2);
   });
 });

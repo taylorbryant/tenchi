@@ -1,20 +1,13 @@
-import { Callout } from "@/components/callout";
+# Idempotency
 
-# Make operations retry-safe
+When a client times out after a write, retrying with the same key should return the saved result without performing the write twice.
 
-Use Tenchi's idempotency primitive when the same logical command can arrive
-more than once: a client retries after a timeout, a webhook is redelivered, or
-a worker restarts work whose outcome it did not observe.
+## Declare the key
 
-`run_idempotently()` gives one reservation permission to execute and returns
-the stored typed result to matching retries. Your application supplies the
-durable store and decides which transaction contains the reservation,
-application writes, and completed result.
+Require a nonempty `Idempotency-Key` header. Set `idempotency_key=True` and declare both standard errors.
 
-## Declare the HTTP boundary
-
-For an HTTP command, validate the key as an ordinary request header and
-declare both standard idempotency errors:
+<details id="task-creation-contract">
+<summary>Task creation contract</summary>
 
 ```python
 from pydantic import BaseModel, Field
@@ -46,90 +39,16 @@ create_task_contract = contract(
 )
 ```
 
-Tenchi maps the `idempotency_key` field to the `idempotency-key` HTTP header;
-header names are case-insensitive. Construct this model with the Python field
-name when calling the typed client.
+</details>
 
-Missing or malformed headers fail normal request validation. A reused key with
-different input raises `IDEMPOTENCY_CONFLICT`. Matching work that still owns
-an active reservation raises `IDEMPOTENCY_IN_PROGRESS`, optionally with
-`Retry-After`.
+The flag tells clients about the guarantee. The use case and its store must implement it.
 
-`idempotency_key=True` is a checked contract promise, published in OpenAPI as
-`x-tenchi-idempotency-key`, so generated clients and agents can tell that
-retries with the same key describe one logical command. The flag documents the
-guarantee; the use case and durable store below implement it. The header and
-compatibility rules are listed under [Constraints](#constraints).
+## Protect the write
 
-## Put the store in the application context
+Authorize the caller before replay. Scope the key to the authenticated user and operation. Fingerprint the validated input.
 
-Add `IdempotencyStore` beside the other ports required by your use cases:
-
-```python
-from dataclasses import dataclass
-
-from tenchi.idempotency import IdempotencyStore
-
-
-@dataclass(frozen=True, slots=True)
-class AppContext:
-    tasks: TaskRepository
-    idempotency: IdempotencyStore
-    user: User | None = None
-```
-
-The protocol has three async operations:
-
-| Method | Required behavior |
-| --- | --- |
-| `reserve()` | Atomically return one reservation, a completed replay, a fingerprint conflict, or an active matching reservation |
-| `complete()` | Store the serialized result only when the active, unexpired reservation token still owns the key; fail if it cannot be stored |
-| `abandon()` | Release only the matching active token; repeated calls must be safe |
-
-An adapter uses `(namespace, scope, key)` as its unique identity. It stores the
-fingerprint separately, fences completion with the opaque reservation token,
-and expires abandoned reservations after `reservation_ttl`.
-
-Use `MemoryIdempotencyStore` for use-case and in-process HTTP tests. It is
-concurrency-safe within one process and accepts a deterministic clock:
-
-```python
-from tenchi.idempotency import MemoryIdempotencyStore
-
-
-now = 1_000.0
-store = MemoryIdempotencyStore(clock=lambda: now)
-```
-
-Share one instance across every context created by the test application. The
-memory store loses all records on restart and cannot coordinate multiple
-processes or hosts, so it is not a production durability boundary.
-
-`reservation_ttl` is a lease, not an operation deadline. Set it longer than
-the longest permitted operation, including expected dependency latency. The
-primitive does not renew reservations automatically; if a lease expires while
-work is still running, a later caller may reserve and execute the operation.
-
-<Callout type="warning" title="Use the same transaction as the command">
-  When an operation writes to a database, persist its reservation, application
-  writes, and completed replay in that database transaction. A separate cache
-  can publish a replay before the database commits or lose the reservation
-  after the command commits. Tenchi cannot make two independent systems
-  atomic.
-</Callout>
-
-<Callout type="warning" title="External effects are still at least once">
-  A database transaction cannot include an email provider, webhook receiver,
-  or unrelated remote API. If that system accepts a call and the local
-  operation then fails, abandoning the reservation permits a retry to call it
-  again. Pass the same idempotency key to a downstream service that supports
-  one, or commit the effect through a [transactional outbox](/reliability#commit-deferred-effects-with-state).
-</Callout>
-
-## Run the use case once
-
-Build the fingerprint from validated input, then wrap only the state-changing
-operation:
+<details id="use-case-with-a-24-hour-replay-window">
+<summary>Use case with a 24-hour replay window</summary>
 
 ```python
 from tenchi.idempotency import fingerprint, run_idempotently
@@ -162,71 +81,19 @@ async def create_task(
     )
 ```
 
-The namespace is a stable dotted `snake_case` operation name. The scope must
-prevent one actor or tenant from replaying another's result. Use a global scope
-only when every caller should share the same key namespace.
+</details>
 
-Before completing a reservation, `run_idempotently()` serializes an isolated
-copy of the result with Pydantic's round-trip mode and revalidates the stored
-bytes. The reconstructed value must equal the original typed result, so
-`Json[T]` fields can replay while lossy serializers and omitted required fields
-raise `IdempotencyResultError` before completion. The reservation is abandoned
-on failure; keep the store and application writes in the same transaction so
-those writes roll back too.
+Use a durable `IdempotencyStore` in the same transaction as the write. A reservation lease limits how long an attempt owns the key. Replay retention starts when the work finishes.
 
-`fingerprint()` validates against `annotation=` before hashing canonical JSON.
-Equivalent validated values therefore share a fingerprint even when mapping
-order or coercible input spelling differs. Pass a concrete annotation when
-Pydantic owns a non-JSON representation such as a datetime.
-
-Include every validated value that can change the operation's result: path,
-query, headers other than the idempotency key, and body. When a command has
-more than one input model, create a small frozen dataclass or Pydantic model
-that contains those values and fingerprint that combined input.
-
-## Understand each outcome
-
-| Store decision | `run_idempotently()` behavior |
+| Repeated request | Result |
 | --- | --- |
-| Reservation | Calls the operation, validates its result, stores serialized JSON, and returns the validated value |
-| Replay | Validates the stored JSON against `result_type` and returns it without calling the operation |
-| Conflict | Raises `AppError(IDEMPOTENCY_CONFLICT)` |
-| In progress | Raises `AppError(IDEMPOTENCY_IN_PROGRESS)` and preserves the store's optional `Retry-After` value |
-
-If the operation fails, is cancelled, returns an invalid result, or cannot
-complete its record, Tenchi attempts to abandon the reservation before
-propagating the original failure. Reservation expiration remains the recovery
-path if a process stops before cleanup runs.
-
-Store enough result data to reproduce the complete caller-visible success.
-For an HTTP route with status-dependent presentation or response headers, the
-replayed use-case result must let the presenter derive the same status, body,
-and headers.
-
-## Choose retention and compatibility
-
-`completed_ttl=None` retains successful replays until the adapter or an
-operational cleanup removes them. A positive TTL starts when the result is
-completed. Keep records at least as long as callers may legitimately retry a
-key.
-
-A replay is validated against the current `result_type`. Deployments must
-remain able to read stored results for the chosen retention window. When a
-result schema changes incompatibly, migrate stored values, shorten and drain
-the old retention window before deployment, or version the operation
-namespace.
-
-Do not store request bodies, credentials, or provider exceptions in an
-idempotency record. The fingerprint is sufficient to compare input; the
-completed record needs only the validated result required for replay.
-SHA-256 is not anonymization: a fingerprint of low-entropy secret data can
-still be guessed. Exclude secrets from the logical input whenever they do not
-affect the operation.
+| Same input, complete | Return the stored typed result |
+| Same input, active reservation | `IDEMPOTENCY_IN_PROGRESS` |
+| Different input | `IDEMPOTENCY_CONFLICT` |
 
 ## Retry from a client
 
-Generate one key for one logical command and reuse it across that command's
-transport retries:
+Generate one key per logical write. Reuse it for all attempts.
 
 ```python
 from uuid import uuid4
@@ -248,40 +115,4 @@ task = await client.call(
 )
 ```
 
-`allow_unsafe_methods=True` records the deliberate decision to repeat POST. The
-idempotency key makes those attempts one logical command. Do not generate the
-key inside retry machinery or per attempt; a new key describes new work and
-permits the operation to run again. See the [typed client](/client#retry-a-logical-call)
-for declared-error retries, `Retry-After`, deadlines, and attempt outcomes.
-
-A durable adapter must share the command's transaction when the idempotency
-record protects database writes. That lets concurrent requests either commit
-the work once or replay its committed result. Run
-[`verify_idempotency_store()`](/testing#verify-store-adapters) against the
-adapter before relying on it, then separately test rollback with the
-application writes it protects.
-
-## Constraints
-
-- `idempotency_key=True` is allowed only on unsafe methods and requires exactly
-  one required, non-empty string header whose wire name is `Idempotency-Key`.
-  Tenchi checks both the Pydantic validation and serialization schemas.
-- Removing the promise is a breaking OpenAPI compatibility change. Adding it is
-  additive only when the required header already exists; adding that required
-  header to an established operation remains breaking for existing callers.
-- `IDEMPOTENCY_CONFLICT` and `IDEMPOTENCY_IN_PROGRESS` follow the [honesty
-  rule](/errors#the-honesty-rule). Undeclared, they become framework-owned 500
-  responses instead of undocumented 409 responses.
-- A fingerprinted value must validate back to the same untouched Python value
-  and serialize to the same canonical JSON again. Lossy or mutating
-  serializers, dynamic or undeclared serializer output, and `Any` values such
-  as non-finite floats or bytes are rejected so they cannot collide with `null`
-  or strings or give one request changing fingerprints.
-- Without `annotation=`, every non-JSON root type, including Pydantic models
-  and string enums, includes its runtime type in the fingerprint.
-- `set` and `frozenset` values are rejected because their iteration order is
-  not a stable serialization boundary. Convert them to a sorted tuple or list
-  before fingerprinting.
-- A completed result must reconstruct the same typed value from its stored
-  bytes. Lossy serializers and omitted required fields raise
-  `IdempotencyResultError` before completion and abandon the reservation.
+Use `MemoryIdempotencyStore` for tests. Check a production adapter with `verify_idempotency_store` from `tenchi.testing`.

@@ -1,24 +1,42 @@
-import { describe, expect, test } from "bun:test";
-import { tenchiDarkTheme } from "./syntax-theme";
+import { expect, test } from "bun:test";
+import { tenchiDarkTheme, tenchiLightTheme } from "./syntax-theme";
 
-describe("Tenchi dark syntax theme", () => {
-  test("uses the documentation palette", () => {
-    expect(tenchiDarkTheme.type).toBe("dark");
-    expect(tenchiDarkTheme.bg).toBe("#16271f");
-    expect(tenchiDarkTheme.fg).toBe("#dce7e1");
-    expect(tenchiDarkTheme.colors["editor.background"]).toBe(
-      tenchiDarkTheme.bg,
-    );
+function luminance(hex: string) {
+  const [red, green, blue] = [1, 3, 5].map((i) => {
+    const channel = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
   });
-
-  test("styles the syntax roles used throughout the documentation", () => {
-    const scopes = tenchiDarkTheme.tokenColors.flatMap((rule) => rule.scope);
-    expect(scopes).toContain("comment");
-    expect(scopes).toContain("keyword");
-    expect(scopes).toContain("entity.name.function");
-    expect(scopes).toContain("constant.numeric");
-    expect(scopes).toContain("support.type.property-name.json");
-    expect(scopes).toContain("markup.inserted");
-    expect(scopes).toContain("markup.deleted");
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+}
+for (const theme of [tenchiLightTheme, tenchiDarkTheme]) {
+  test(`${theme.name} tokens have at least 4.5:1 contrast`, () => {
+    const background = luminance(theme.bg);
+    for (const token of [
+      theme.fg,
+      ...theme.tokenColors.map((rule) => rule.settings.foreground),
+    ]) {
+      const foreground = luminance(token);
+      expect(
+        (Math.max(foreground, background) + 0.05) /
+          (Math.min(foreground, background) + 0.05),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
-});
+  test(`${theme.name} styles code and diffs`, () => {
+    expect(theme.colors["editor.background"]).toBe(theme.bg);
+    const scopes = theme.tokenColors.flatMap((rule) => rule.scope);
+    for (const scope of [
+      "comment",
+      "keyword",
+      "entity.name.function",
+      "constant.numeric",
+      "support.type.property-name.json",
+      "markup.inserted",
+      "markup.deleted",
+    ]) {
+      expect(scopes).toContain(scope);
+    }
+  });
+}

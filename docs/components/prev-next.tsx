@@ -1,56 +1,35 @@
+import { ArrowLeftIcon, ArrowRightIcon } from "@heroicons/react/16/solid";
 import Link from "next/link";
 import { type DocsPath, getAdjacentDocsRoutes } from "@/lib/docs";
 
-function Card({
-  label,
-  title,
-  href,
-  align,
-}: {
-  label: string;
-  title: string;
-  href: string;
-  align: "left" | "right";
-}) {
-  return (
-    <Link
-      href={href}
-      className={`group flex flex-col gap-1 rounded-lg border border-border px-4 py-3 no-underline transition-colors hover:border-accent/40 hover:bg-accent/5 ${
-        align === "right" ? "items-end text-right" : "items-start text-left"
-      }`}
-    >
-      <span className="text-xs text-ink-muted">{label}</span>
-      <span className="text-sm font-medium text-ink transition-colors group-hover:text-accent">
-        {title}
-      </span>
-    </Link>
-  );
-}
-
 export function PrevNext({ path }: { path: DocsPath }) {
   const { previous, next } = getAdjacentDocsRoutes(path);
-
-  if (!previous && !next) return null;
-
   return (
     <nav
       aria-label="Pagination"
-      className="mt-16 grid grid-cols-1 gap-3 sm:grid-cols-2"
+      className="flex items-center justify-between gap-5 border-t border-border pt-5 text-base font-medium sm:text-sm"
     >
       {previous ? (
-        <Card
-          label="Previous"
-          title={previous.title}
+        <Link
+          rel="prev"
+          className="flex items-center gap-2 hover:text-accent"
           href={previous.path}
-          align="left"
-        />
+        >
+          <ArrowLeftIcon className="size-4 shrink-0" />
+          {previous.navLabel}
+        </Link>
       ) : (
-        <div className="hidden sm:block" />
+        <span />
       )}
-      {next ? (
-        <Card label="Next" title={next.title} href={next.path} align="right" />
-      ) : (
-        <div className="hidden sm:block" />
+      {next && (
+        <Link
+          rel="next"
+          className="flex items-center gap-2 text-right hover:text-accent"
+          href={next.path}
+        >
+          {next.navLabel}
+          <ArrowRightIcon className="size-4 shrink-0" />
+        </Link>
       )}
     </nav>
   );

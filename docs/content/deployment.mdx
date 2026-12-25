@@ -1,90 +1,20 @@
-import { Callout } from "@/components/callout";
+# Deployment
 
-# Deploy the ASGI application
+Run the generated Starlette app with an ASGI server. Reserve `tenchi dev` for local development.
 
-Tenchi produces an ordinary ASGI application. Production readiness comes from
-explicit lifecycle ownership, middleware, health checks, observability, and a
-repeatable contract gate.
+## Start the process
 
-Start with the [production handbook](/production) when the application still
-needs configuration, transaction, retry, worker, or telemetry decisions. This
-page covers the final process and release boundary.
-
-## Run an ASGI server
-
-The generated application exposes `app.server.asgi:app`:
+Install Uvicorn in the release environment and run from the project root.
 
 ```shell
-uv run uvicorn app.server.asgi:app \
-  --host 0.0.0.0 \
-  --port 8000 \
-  --proxy-headers
+uv run uvicorn app.server.asgi:app --host 127.0.0.1 --port 8000
 ```
 
-Use your platform's process manager, worker count, graceful shutdown, and
-request-timeout guidance. `tenchi dev` enables reload and is not the production
-entrypoint.
-
-## Own resources with lifespan
-
-Open database pools, SDK clients, and other process-scoped resources in the
-application lifespan. Yield a small state object and build each request context
-from it. Cleanup runs during graceful shutdown.
-
-Use a request-scoped context manager for transactions or ports whose success
-depends on the request outcome. Application exceptions pass through its
-`__aexit__` before Tenchi maps them to HTTP, allowing commit-on-success and
-rollback-on-error behavior.
-
-Load [validated configuration](/configuration) before opening resources. Put
-database migrations in a controlled release step; use lifespan to open pools
-and verify the schema generation that the process expects.
-
-## Add ASGI middleware directly
-
-```python
-from starlette.middleware import Middleware
-from starlette.middleware.cors import CORSMiddleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-
-
-middleware = [
-    Middleware(
-        TrustedHostMiddleware,
-        allowed_hosts=["api.example.com"],
-    ),
-    Middleware(
-        CORSMiddleware,
-        allow_origins=["https://app.example.com"],
-        allow_methods=["*"],
-        allow_headers=["authorization", "content-type"],
-    ),
-]
-
-app = create_app(
-    routes=routes,
-    context_factory=create_context,
-    lifespan=lifespan,
-    middleware=middleware,
-)
-```
-
-Configure HTTPS and forwarded headers at the trusted reverse proxy boundary.
-Keep host and origin allowlists explicit.
-
-The generated Swagger UI loads pinned CDN assets with subresource integrity.
-For an offline deployment, self-host the assets and pass their URLs to
-`swagger_ui_route()`. A content-security policy must also allow the page's
-fixed inline initializer and style, normally through their hashes. Protect the
-UI and `openapi_route()` together when the API description is not public.
+This binds to the local interface. Set the host and port to match your platform. Trust forwarded headers only from your proxy.
 
 ## Separate liveness from readiness
 
-Use different routes for the two deployment decisions. Liveness answers
-whether the process is running and responsive, so it must not depend on a
-database, cache, model provider, or another network service. Readiness answers
-whether this process should receive traffic and may check dependencies required
-by the operations it serves:
+A liveness probe answers whether the process can respond. A readiness probe asks whether it should receive traffic. Add a short dependency check to the latter.
 
 ```python
 from tenchi.health import health_route
@@ -97,15 +27,12 @@ readiness = health_route(
 )
 ```
 
-Add `readiness` to the application's composed routes. `check_database` is an
-application-owned check accepting the request context and raising on failure.
-Like every Tenchi route, a health route first opens the application's context
-and runs its hooks. Even `health_route()` without checks can fail or block
-while acquiring a database connection. Its `check_timeout` bounds the checks,
-not context acquisition; a context failure can return `500` before a check runs.
+Register `readiness` in the server route group. Health routes are public by default. Keep probe output free of secrets and set `public=False` where authentication is required.
 
-Serve liveness outside that request context. For the generated application's
-existing `app.server.asgi:app`, create this deployment wrapper:
+If creating the context opens a database connection, even a basic Tenchi route can fail during an outage. Put `/live` outside the request context and forward the API lifespan. For this setup, serve `app.server.deployment:app`.
+
+<details id="liveness">
+<summary>app/server/deployment.py</summary>
 
 ```python
 # app/server/deployment.py
@@ -136,129 +63,8 @@ app = Starlette(
 )
 ```
 
-Run `uv run uvicorn app.server.deployment:app --host 0.0.0.0 --port 8000`
-when using this wrapper. The parent explicitly runs the mounted API's lifespan;
-Starlette does not do that automatically. Startup must still succeed before
-the process serves requests. Once started, `/live` bypasses the API's request
-context and hooks, while all API paths stay the same.
-
-Configure the platform's liveness probe to call `/live` and its readiness
-probe to call `/ready`. A database failure during request handling can then
-fail readiness without failing liveness. Keep dependency I/O and
-authentication out of the outer liveness route and its middleware.
-
-Readiness checks run concurrently and return `503` when any check is unhealthy
-or exceeds `check_timeout`. Synchronous checks run in worker threads so
-blocking I/O cannot hold the event loop past the health deadline; the
-underlying thread may finish after the timed-out response, so prefer async
-clients with their own deadlines. An async check that suppresses cancellation
-may also finish in the background, but it cannot delay the response. Keep
-checks read-only and independently bounded. Health routes are public by
-default; pass `public=False` when infrastructure can authenticate probes.
-
-## Limits and deadlines
-
-The server limits request bodies to 1 MiB by default. Set
-`max_request_bytes=` globally or on an individual contract. A contract's
-`timeout=` bounds only its HTTP route. Put an [entrypoint-neutral
-deadline](/execution#set-an-entrypoint-neutral-deadline) around application work
-that needs the same bound through tools, jobs, tasks, and direct execution.
-Also configure transport and platform timeouts.
-
-## Observe outcomes
-
-`RequestInfo` includes a validated correlation ID. Tenchi accepts a valid inbound
-`x-request-id` or creates one and includes it on responses. Outcome observers
-receive the request, final status, duration, and application/framework error
-source after request-scoped cleanup.
-
-Callers can choose an accepted `x-request-id`; validation does not establish
-who supplied it. Configure your trusted proxy to replace it if you need
-edge-generated identifiers.
-
-Use request and use-case observers or ASGI middleware to feed structured logs,
-metrics, and traces. They should never contain request bodies, credentials, or
-error details unless the application deliberately redacts them.
-
-See [Observability and audit](/observability) for label, correlation, worker,
-and redaction conventions.
+</details>
 
 ## Release sequence
 
-Run the local application gate and compare every snapshotted boundary with one
-baseline commit from the version currently deployed:
-
-```shell
-uv run tenchi verify --base-ref "$BASE_SHA"
-```
-
-Continue only when verification passes. Retain its report with the release.
-
-Then release in this order:
-
-1. Verify production settings and secret references without printing their
-   values.
-2. If the service stores data, back it up according to the datastore's recovery
-   plan.
-3. If the release changes the database schema, run backward-compatible
-   [database migrations](/database#run-migrations-as-a-release-step) once.
-4. Start the new API generation without sending it traffic.
-5. If the application has preflight checks, run
-   [`tenchi preflight`](/preflight) against the target environment.
-6. For model-backed behavior, run the explicitly budgeted
-   [`tenchi eval run`](/evaluations) gate with the provider configuration this
-   release will use.
-7. If the service enqueues work, start or update [background workers](/reliability)
-   that can consume messages
-   from both application generations. Deploy compatible consumers before new
-   producers receive traffic.
-8. Wait for startup and readiness checks, then shift traffic gradually.
-9. Smoke-test an application operation through the production edge, including
-   authentication when the operation is protected.
-10. Watch error rate, latency, database saturation, and queue age during the
-   rollout.
-
-`tenchi check` runs your local validation commands; it does not establish
-production readiness. Those commands may contact services if your tests or
-imports do so. Keep migrations as their own release step, then use
-[`tenchi preflight`](/preflight) for read-only, timeout-bounded dependency
-checks where the target environment is available. AI evaluation execution
-remains separate because it may be nondeterministic and incur provider cost;
-the declared policy is still checked locally.
-
-Plan rollback before rollout. Application rollback must remain compatible with
-the migrated schema and any work records already written by the new
-generation.
-
-## Understand verification failures
-
-`verify` discovers the literal OpenAPI title, version, description, and
-security configuration from `app.server.routes:api_routes`. It runs the same
-deterministic checks, rejects an application map with diagnostics or unresolved
-relationships, and compares
-OpenAPI, durable job messages, application tools, and evaluation policy with
-the resolved commit. It also compares `tenchi.toml` with that commit and keeps
-the stronger current-or-deployed requirement active, so a release cannot avoid
-a gate by weakening it in the same change. Retain the complete
-[receipt](/change-plans#verification-terms) before making another edit: its source commit and tree digest identify the exact
-application state that passed, and verification fails if that state changes
-while the command is running.
-Use its metadata flags only when the application does not keep those values as
-literal route-module declarations.
-
-When adding jobs, tools, or evaluations for the first time, `verify` handles
-a missing historical snapshot automatically if its default composition module
-was also absent at the baseline. If a job, tool, or evaluation module already
-existed but its first snapshot did not, use `--allow-missing-job-baseline`,
-`--allow-missing-tool-baseline`, or `--allow-missing-evaluation-baseline` for that
-initial comparison. Confirm the corresponding `job manifest baseline`,
-`tool manifest baseline`, or `evaluation manifest baseline` metadata change.
-Do not use an override to bypass an existing snapshot at a renamed or
-mistyped path. The [CLI reference](/cli#verify-a-completed-change) describes the
-complete policy.
-
-<Callout type="warning" title="Exercise lifespan in tests">
-  Raw `httpx.ASGITransport` does not run lifespan by itself. Prefer
-  `tenchi.testing.open_client()` or `open_http()`, which start and stop the
-  application correctly.
-</Callout>
+Run [migrations](/database) once. Run [preflight](/preflight) for the new version, start workers, then shift traffic when readiness passes. Allow in-flight requests to finish before closing pools during shutdown.

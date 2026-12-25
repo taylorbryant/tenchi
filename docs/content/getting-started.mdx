@@ -1,40 +1,21 @@
-import { Callout } from "@/components/callout";
+# Quickstart
 
-# Build your first Tenchi app
+Create a todos API, save a record in SQLite, then change how the app handles spaces in a title.
 
-Create a working application, call its API, follow one request through the
-code, and change its behavior in a plain async function.
+## Run the starter
 
-## Requirements
-
-Tenchi requires Python 3.12 or newer. The commands in this guide use
-[uv](https://docs.astral.sh/uv/) to create the environment and run the
-application.
-
-## Create the application
+Use Python 3.12 or later and [uv](https://docs.astral.sh/uv/). If you already started the app from the introduction, skip to [Create a todo](#create-a-todo).
 
 ```shell
 uvx tenchi new my_app
 cd my_app
 uv sync
-```
-
-The generated application contains a todos feature and SQLite persistence.
-It also includes tests, `AGENTS.md`, project-local MCP configuration, and a
-`tenchi.toml` verification policy. People and agents can use the same
-source structure and checks from the first change. Start it:
-
-```shell
 uv run tenchi dev
 ```
 
-If you already know you need [jobs](/jobs) or [tools](/tools), Tenchi 0.21
-(in development) lets you select them at creation with `--with jobs` or
-`--with tools`. The [CLI guide](/cli) also covers adding them later.
+## Create a todo
 
-## Call the API
-
-From another terminal, create and list todos:
+In a second terminal, send a request and read the saved list.
 
 ```shell
 curl -i \
@@ -45,65 +26,11 @@ curl -i \
 curl http://127.0.0.1:8000/todos
 ```
 
-The create operation returns status `201`, a validated `Todo` body, and a
-`Location` header. The list operation returns the saved todo. Restart the
-server and list again to confirm that SQLite persisted it.
+Look for `201 Created` and a `Location` header. The second request should show “Buy milk”. You can also send requests from [Swagger UI](http://127.0.0.1:8000/docs).
 
-Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) to inspect and call
-the same API through Swagger UI.
+## Write a failing test
 
-## Follow the request through four files
-
-Inspect the feature before editing:
-
-```shell
-uv run tenchi map --feature todos
-```
-
-The map identifies declarations, source locations, and relationships. Read
-those definitions to understand the behavior; the map does not replace the
-source or tests.
-
-The create operation has four application-facing parts:
-
-| Path | Responsibility |
-| --- | --- |
-| `app/features/todos/schemas.py` | Defines the validated request and response data |
-| `app/features/todos/contracts.py` | Declares `POST /todos` and its HTTP behavior |
-| `app/features/todos/use_cases/create_todo.py` | Implements the application behavior |
-| `app/features/todos/routes.py` | Binds the contract to the use case |
-
-The contract and route handle the boundary. The use case stays ordinary
-Python:
-
-```python
-async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
-    return await context.todos.create(title=request.title)
-```
-
-`context.todos` is a `TodoRepository` port owned by the application. The
-running server supplies a SQLite adapter; the direct use-case test supplies a
-memory adapter. The use case does not need to know which one it received.
-
-<Callout title="The rest of the scaffold can wait">
-  The generated project also includes server wiring, the SQLite and memory
-  adapters, and an HTTP test. You do not need to understand or edit them to
-  work on this operation.
-</Callout>
-
-## Change the behavior
-
-Trim surrounding whitespace before saving a title. In
-`app/features/todos/use_cases/create_todo.py`, change the repository call:
-
-```diff
- async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
--    return await context.todos.create(title=request.title)
-+    return await context.todos.create(title=request.title.strip())
-```
-
-Update the direct test in
-`app/features/todos/tests/test_create_todo.py` so it proves the new behavior:
+Stop the server with Ctrl+C. From `my_app`, open `app/features/todos/tests/test_create_todo.py`. Change the input and leave the expected title alone.
 
 ```diff
 -    todo = await create_todo(CreateTodo(title="Buy milk"), context)
@@ -112,42 +39,26 @@ Update the direct test in
      assert todo.title == "Buy milk"
 ```
 
-Run that focused test:
-
 ```shell
 uv run pytest app/features/todos/tests/test_create_todo.py
 ```
 
-The test calls the use case directly with a memory repository. It does not
-start an HTTP server or open SQLite.
+The test fails because the spaces are saved. It uses a memory repository, so the todo you created earlier is untouched.
 
-## Check the application
+## Trim the title
+
+Edit `app/features/todos/use_cases/create_todo.py`.
+
+```diff
+ async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
+-    return await context.todos.create(title=request.title)
++    return await context.todos.create(title=request.title.strip())
+```
 
 ```shell
 uv run tenchi check
 ```
 
-`tenchi check` runs the generated project's formatting, linting, type,
-test, architecture, and boundary checks. Starting in 0.21, it also checks
-your local `tenchi.toml`. The command reports every failed
-step so one run gives you the complete repair list.
+Expect every step to pass. The test proves the example you wrote. Try a title containing only spaces before deciding whether you need a validation rule too.
 
-Your first change touched one plain function and one focused test. The contract,
-route, persistence wiring, OpenAPI, and HTTP behavior remained aligned without
-requiring changes.
-
-The passing test gives evidence for the whitespace behavior you asserted.
-Review its assertions along with the code. For changes with a committed
-baseline, `tenchi verify` also records architecture and historical
-compatibility evidence; the [feature tutorial](/build-a-feature) uses that
-workflow on a new operation.
-
-## Continue from the core
-
-- [How Tenchi works](/concepts) explains the small application model.
-- [Build a feature end to end](/build-a-feature) adds a persisted operation
-  across a port, two adapters, a route, tests, and the OpenAPI snapshot.
-- [Develop with an agent](/agents) applies the same loop through the
-  CLI or agent MCP.
-- [Prepare for production](/production) covers operational decisions when the
-  application is ready to ship.
+Next, [trace a request](/concepts) or [add an endpoint](/build-a-feature).

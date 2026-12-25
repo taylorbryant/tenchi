@@ -1,33 +1,10 @@
-import { Callout } from "@/components/callout";
+# Authentication
 
-# Authenticate and authorize requests
+Authenticate the request in a hook. Check what that user may do inside the use case.
 
-Authentication belongs at the HTTP boundary. Business authorization belongs
-in use cases and pure policy functions. Keeping them separate lets the same
-application rules run from HTTP, workers, scripts, and direct tests.
+## Read the bearer token
 
-For a complete continuation of the todos tutorials, follow
-[Secure the todos API](/secure-todos). It defines identity, token lookup,
-owner-scoped memory and SQLite repositories, hook and route wiring, and tests
-for authentication and cross-user isolation. This page explains the individual
-patterns, including membership policies for rules beyond ownership.
-
-## Carry optional identity
-
-```python
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True, slots=True)
-class AppContext:
-    todos: TodoRepository
-    user: User | None = None
-```
-
-The context begins without verified identity. A hook authenticates the request
-and returns an enriched copy.
-
-## Authenticate in a hook
+Give `AppContext` an optional `user`. Supply a token directory that returns a verified user or `None`. Declare `unauthorized` as a `401` [application error](/errors).
 
 ```python
 from dataclasses import replace
@@ -56,7 +33,7 @@ def create_bearer_hook(tokens: TokenDirectory) -> Hook:
     return authenticate
 ```
 
-Register the hook at composition:
+Register the hook and include `unauthorized` in the protected route group’s errors.
 
 ```python
 app = create_app(
@@ -66,32 +43,11 @@ app = create_app(
 )
 ```
 
-Authentication hooks run before request input validation, so an unauthenticated
-caller cannot use validation responses to inspect an operation the hook
-protects.
-
-Signed provider callbacks need the exact request bytes, not only headers. Use
-a [webhook verifier binding](/webhooks) for those endpoints. It runs after
-ordinary hooks and request size/media checks, before contract input validation,
-and may attach a service identity to the same context model.
-
-## Declare authentication failures
-
-The server's [error honesty rule](/errors) applies to hooks. Declare the
-authentication error across the routes protected by the hook:
-
-```python
-private_routes = route_group(
-    project_routes,
-    task_routes,
-    errors=(unauthorized,),
-)
-```
-
-Health and OpenAPI routes are public by default. Pass `public=False` if the
-application should protect them.
+Use `public=True` only on intentionally public contracts. The hook reads this flag. The flag alone does not enforce access.
 
 ## Authorize in the use case
+
+Check identity again so calls from scripts and workers follow the same rule. For membership, fetch the subject through a port and ask a pure policy.
 
 ```python
 async def get_project(
@@ -103,47 +59,8 @@ async def get_project(
     return ensure_can_view_project(user, project, project_id=params.project_id)
 ```
 
-The use case still asserts identity through an app-owned helper. This matters
-when a worker or test invokes it without the HTTP hook. It fetches the subject
-through a port, then delegates the authorization decision to the subject's
-policy module.
+Return the same not-found error for absent and inaccessible records. For owner-only records, derive the scope from the authenticated user and include it in every read and write.
 
-The policy keeps both the reusable ability and its declared failure mapping in
-one I/O-free place:
+## Test two users
 
-```python
-from app.shared.errors import project_not_found
-from tenchi.errors import AppError
-
-
-def can_view_project(user: User, project: Project | None) -> bool:
-    if project is None:
-        return False
-    return project.owner_id == user.id or user.id in project.member_ids
-
-
-def ensure_can_view_project(
-    user: User,
-    project: Project | None,
-    *,
-    project_id: str,
-) -> Project:
-    if project is None or not can_view_project(user, project):
-        raise AppError(project_not_found, details={"project_id": project_id})
-    return project
-```
-
-`can_view_project()` can be reused by other features. The `ensure_*` helper
-turns the same decision into the operation's public error semantics. On reads,
-missing and unviewable subjects both become not-found so callers cannot probe
-identifiers.
-
-<Callout title="Public is metadata, not a guard">
-  Setting `public=True` only gives hooks and OpenAPI one consistent exemption
-  signal. The hook must still inspect it, and use cases remain responsible for
-  business authorization.
-</Callout>
-
-For webhook contracts, `public=True` exempts only the ordinary authentication
-hook. `webhook=True` separately requires an exact-body verifier at application
-composition.
+Create a record as Alice. As Bob, try to list it and change it. Confirm Alice’s copy is unchanged. The [secured todos tutorial](/secure-todos) includes the database queries and tests.

@@ -1,89 +1,30 @@
-import { Callout } from "@/components/callout";
+# Releases and upgrades
 
-# Upgrade Tenchi safely
+These guides cover Tenchi 0.21. Before 1.0, a minor release can change the public Python API.
 
-Tenchi is pre-1.0. It follows semantic versioning with pre-1.0 semantics: minor
-releases may change public APIs while the framework finds the cleanest durable
-shape.
+## Update an app
 
-## What is protected today
+1. Read the [changelog](https://github.com/taylorbryant/tenchi/blob/main/CHANGELOG.md) for the versions you are crossing.
+2. Commit your working app and snapshots. Save the commit for comparison.
+3. Update the dependency and review the lockfile.
 
-Tenchi gives each public surface an explicit compatibility boundary:
+```shell
+BASE_REF=$(git rev-parse HEAD)
+uv add "tenchi>=0.21,<0.22"
+uv run tenchi check
+uv run tenchi verify --base-ref "$BASE_REF"
+```
 
-- Public Python signatures are checked as part of every release. Intentional
-  changes appear in the changelog so you can identify required application
-  updates before upgrading.
-- OpenAPI, durable job messages, application tools, and evaluation policy have
-  compatibility reports you can run against your own historical snapshots.
-- Structured CLI results and the agent MCP server share one versioned
-  schema. Application-tool manifests and application MCP results use separate
-  versioned schemas. Contract-driven change plans also carry their own schema
-  version and a content-derived plan ID. A breaking wire-format change receives a new
-  version rather than silently changing an existing one.
-- `tenchi.toml` protects the evidence your repository requires before a change
-  is complete. `tenchi verify` rejects a change that weakens a requirement
-  relative to the selected historical commit.
+## Moving to 0.21
 
-These guarantees make changes visible and reviewable. They do not promise that
-every pre-1.0 release is source-compatible.
+If `check` reports a missing stage, add an entry under `[verify]` in `tenchi.toml` for each composed jobs, tools or evaluations group. See the [policy example](/cli#run-every-check).
 
-## Upgrade safely
+For scripts parsing check results, find each step by name. The first step is `policy` and optional snapshot steps depend on the project.
 
-1. Read the release entry in `CHANGELOG.md`.
-2. Upgrade Tenchi in a branch and refresh the lockfile. Before running
-   `tenchi verify` for its [receipt](/change-plans#verification-terms), update `.gitignore` for caches, logs,
-   coverage output, and local databases that project commands are expected to
-   create. Do not ignore source, snapshots, lockfiles, or configuration.
-3. Run `tenchi check` to verify formatting, lint, types, tests, architecture,
-   and the current OpenAPI, job-message, application-tool, and
-   evaluation-policy snapshots.
-4. Compare OpenAPI with the same route target and metadata used to create the
-   snapshot:
+## Review compatibility
 
-   ```shell
-   uv run tenchi openapi --diff openapi.json
-   ```
+Inspect [OpenAPI](/openapi) and manifest changes before writing snapshots. Validate `schema_version` when reading structured results. The CLI and coding-agent MCP share a version. Application MCP, manifests and change plans have their own versions.
 
-   The command discovers the route module's literal `OPENAPI_*` declarations;
-   pass explicit metadata flags only when overriding that convention.
-5. If the application has durable jobs, run `tenchi jobs --diff jobs.json`
-   against the pre-upgrade snapshot.
-6. If it has application tools, run `tenchi tools --diff tools.json` against
-   the pre-upgrade snapshot.
-7. If it has evaluations, run `tenchi eval snapshot --diff evaluations.json`
-   against the pre-upgrade snapshot.
-8. Review application wiring, `tenchi.toml`, and generated-code convention
-   changes. Do not weaken verification requirements to make the upgrade pass.
-9. Update snapshots only after accepting all compatibility reports.
-10. Rerun `tenchi check` with the accepted snapshots.
-11. Run `tenchi verify --base-ref <pre-upgrade-ref>` to produce one final
-   receipt against the pre-upgrade commit.
+## Upgrading from 0.19
 
-Pin a compatible minor range or an exact version according to the application's
-risk tolerance. Production applications should not upgrade framework versions
-implicitly during deployment.
-
-## Deprecation metadata
-
-Contract deprecation is part of the API itself. Use `deprecated=True` while an
-operation remains available, or provide a timestamp. Add `sunset=` when callers
-need a concrete removal date. Tenchi emits the lifecycle metadata in OpenAPI
-and response headers.
-
-## What will gate 1.0
-
-The goal for 1.0 is a stable application model and a dependable change workflow.
-Contracts, responses, clients, contexts, and composition need experience from
-independently maintained applications. Inspection, generation, diagnostics,
-and verification also need to hold up as people and agents make
-realistic changes.
-
-Look for predictable upgrades, clear evidence and limitations, and less
-repeated work during implementation and review. Additional framework
-capabilities should earn their cost through observed application needs.
-
-<Callout title="Report real application pressure">
-  Bugs and design feedback from complete applications are more valuable than
-  speculative feature parity. Open an issue with the contract, use-case shape,
-  and boundary behavior that created the pressure.
-</Callout>
+For direct `ToolRunner.call()` calls, catch [`ToolInputError`](/tools#handle-invalid-input) in place of Pydantic’s `ValidationError`. Read issue types from `exc.issues`.

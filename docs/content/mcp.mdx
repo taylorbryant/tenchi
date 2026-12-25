@@ -1,34 +1,18 @@
-import { Callout } from "@/components/callout";
+# Connect a coding agent
 
-# Connect an agent over MCP
+Connect an editor to Tenchi’s development tools over the Model Context Protocol (MCP). To let users call your service’s tools, see [Application MCP](/tool-mcp).
 
-Tenchi's MCP server gives an agent structured access to the application
-map, route table, registered job and application-tool contracts, architecture
-diagnostics, generator previews, OpenAPI, job, tool, and evaluation-policy
-compatibility, deployment preflight, evaluation discovery, operational-task
-discovery, and the complete validation loop.
-Inspection and preview tools do not edit application files; `check` runs the
-project's own validation commands and can have their usual side effects.
+## Connect your editor
 
-<Callout type="note" title="This server is for building the application">
-  `tenchi mcp` exposes repository inspection and validation to an agent.
-  To expose your application's own `ToolGroup` to users or AI features, see
-  [Serve application tools over MCP](/tool-mcp).
-</Callout>
+Run `uv sync` in a generated project. Open the project in a client that reads `.mcp.json`, or register the command below in its MCP settings.
 
-New applications include the required development dependency and a
-project-local `.mcp.json`. After `uv sync`, an MCP client that recognizes this
-file can start the server with no additional Tenchi configuration.
-
-## Add MCP to an existing application
-
-Install the optional dependency:
+For an existing app, add the development dependency first.
 
 ```shell
 uv add --dev "tenchi[mcp]"
 ```
 
-Create `.mcp.json` at the application root:
+Save this as `.mcp.json` at the application root.
 
 ```json
 {
@@ -41,179 +25,25 @@ Create `.mcp.json` at the application root:
 }
 ```
 
-If your client does not read project-local MCP configuration, register the
-same command and arguments through that client's MCP settings. The server uses
-stdio; starting `tenchi mcp` directly leaves it waiting for an MCP client on
-standard input.
+The server waits for messages on standard input. Ask the agent to read `tenchi://project/agents` and call `app_map` for `todos`.
 
-## Give the agent project context
+## Choose a tool
 
-The `tenchi://project/agents` resource contains the application's `AGENTS.md`.
-Ask the agent to read it before changing code. If the file is absent, the
-resource supplies a short fallback workflow and a link to the full agent
-guide.
-
-The server captures one application root when it starts. Every tool operates
-inside that root, and OpenAPI, job-message, application-tool, and evaluation-policy snapshot
-paths cannot escape it. Inspection tools reload the application's source for
-each call, so a server that stays open sees edits made during the agent session.
-
-## Use the tools
-
-| Tool | Result |
+| Goal | Tools |
 | --- | --- |
-| `app_map` | Versioned nodes, relationships, evidence, diagnostics, and unresolved references; accepts a feature or an `impact` node ID, then filters by node kind (`impact` requires 0.21, in development) |
-| `routes` | The composed route table with use cases, responses, errors, access metadata, and runtime limits |
-| `tools` | The registered application-tool manifest with input/output schemas, declared errors, and safety annotations |
-| `jobs` | The registered durable job-message manifest with names and input schemas but no queued payloads |
-| `doctor` | Source-anchored architecture and dependency diagnostics |
-| `preflight` | Read-only, timeout-bounded observations of the target deployment environment with redacted results |
-| `evaluation_list` | Evaluation names, case names and schemas, metric thresholds, timeouts, and budgets without case inputs |
-| `task_list` | Registered operational tasks with validated input and output JSON Schemas |
-| `make_preview` | Files and wiring steps with `dry_run: true`. Feature previews accept an explicit `capabilities` list. `artifact: "capability", name: "tools"` previews application-tools adoption. Use `name: "jobs"` for jobs in 0.21. Use-case previews accept `from_contract` for an exact boundary signature and `base_ref` for an inline change plan. Feature selection and tools adoption require Tenchi 0.19 or newer. |
-| `openapi_diff` | A compatibility report against `openapi.json`, another project snapshot, or that snapshot at a Git ref |
-| `jobs_diff` | A compatibility report against `jobs.json`, another project snapshot, or that snapshot at a Git ref |
-| `tools_diff` | A compatibility report against `tools.json`, another project snapshot, or that snapshot at a Git ref |
-| `evaluation_diff` | A compatibility report, without case inputs, against `evaluations.json`, another project snapshot, or that snapshot at a Git ref; missing Git snapshots fail unless first adoption is explicit, and evaluators never run |
-| `verify` | One [receipt](/change-plans#verification-terms): source digest, optional change-plan result, `tenchi.toml` requirements, checks, architecture, and all four compatibility reports against a required Git ref |
-| `check` | Local `tenchi.toml` validation (0.21, in development), Ruff format, Ruff lint, Pyright, pytest, doctor, and the OpenAPI, job, tool, and evaluation-policy snapshot checks |
+| Find code | `app_map`, `routes`, `doctor` |
+| Inspect capabilities | `jobs`, `tools`, `task_list`, `evaluation_list` |
+| Preview files | `make_preview` |
+| Compare snapshots | `openapi_diff`, `jobs_diff`, `tools_diff`, `evaluation_diff` |
+| Run project checks | `check`, `verify` |
+| Check a live environment | `preflight` |
 
-`task_run` is absent by default. Start the server with
-`--allow-task-runs` to expose it:
+`app_map` accepts an `impact` node ID and `make_preview` can preview jobs adoption.
 
-```shell
-uv run tenchi mcp --allow-task-runs
-```
+## Control side effects
 
-The tool can change application state and uses the credentials available to
-the MCP server process. Only enable it for an agent and environment authorized
-to perform operational work. See [Operational tasks](/tasks) for the complete
-workflow.
+Inspection and preview leave files alone. `check` and `verify` run project commands. Their output can contain whatever tests print. `preflight` contacts the configured environment.
 
-`evaluation_run` is also absent by default. Enable it only for a trusted
-process that may call model providers and consume the application's declared
-budget:
+Only enable `--allow-task-runs` for approved operations and `--allow-evaluation-runs` for approved provider usage. Both use the server’s credentials.
 
-```shell
-uv run tenchi mcp --allow-evaluation-runs
-```
-
-The result contains scores, usage, statuses, and stable failure codes without
-case inputs, prompts, or model outputs. See [AI evaluations](/evaluations) for
-runner composition, budget behavior, and the recommended deployment gate.
-
-`preflight` is available by default and is marked read-only. It still contacts
-the environment selected by the MCP server process. Call it only when that
-process has the intended deployment configuration and read-only dependency
-credentials. See [deployment preflight](/preflight) for the application-side
-contract and redaction boundary.
-
-Every tool returns structured content with a `schema_version`. A doctor
-finding, failed check, generator conflict, or incompatible API, job, tool, or
-evaluation policy is a valid result with `ok: false` or `compatible: false`;
-malformed arguments and unreadable or unsafe paths are MCP errors. Check
-`schema_version` before interpreting a result. Additive fields may appear
-within a supported version; update your integration before accepting an
-unsupported version.
-
-<Callout type="warning" title="Check and verify run project-owned commands">
-  `check` and `verify` execute the application's tests and validation commands.
-  Those commands can have their usual filesystem, database, or network side
-  effects. MCP clients should treat them as actions rather than read-only
-  inspection. Cancelling either tool stops the active validation process.
-  Failed steps include bounded command output without content redaction, so
-  tests and scripts must control what they print before reports are shared.
-</Callout>
-
-## Follow the agent loop
-
-For a feature change, give the agent this sequence:
-
-1. Read `tenchi://project/agents`.
-2. Call `app_map` with the feature name and inspect diagnostics and unresolved
-   relationships. Use `impact: "port:todos.TodoRepository"` in a separate
-   call to focus on a port's consumers, adapters, and related tests.
-3. Call `make_preview` when new framework-shaped files are needed. When a use
-   case's HTTP contract already exists, pass its `module:attribute` target as
-   `from_contract` so the preview derives the exact boundary signature. Pass
-   the intended `base_ref` to receive a change plan inline, then retain its
-   `plan_id` outside the edited worktree.
-   For optional feature files, pass `capabilities: ["jobs", "tools"]` (also
-   supports `tasks` and `evaluations`). To preview application setup, pass
-   `artifact: "capability"` and `name: "tools"` or `name: "jobs"`. Review
-   its policy and wiring steps.
-4. Edit ordinary Python files through the agent's normal filesystem tools.
-5. Call `check` and resolve every failed step.
-6. Call `openapi_diff` before accepting a changed OpenAPI snapshot.
-7. Call `jobs_diff` before accepting a changed durable job-message snapshot.
-8. Call `tools_diff` before accepting a changed application-tool snapshot.
-9. Call `evaluation_diff` before accepting a changed evaluation-policy snapshot.
-10. Call `verify` with the pull request base, previous push, or previous release.
-    If the CLI or another trusted tool persisted the inline plan, pass its
-    project-relative path as `change_plan`. Retain the completion receipt and
-    compare its `plan_id` with the initially accepted ID. Resolve policy changes
-    as well as failed stages; do not disable a `tenchi.toml` stage to make the
-    receipt pass.
-
-The agent must still make route and infrastructure wiring explicit in the
-application source. MCP previews follow the same rule as `tenchi make`: they
-describe the remaining wiring instead of silently changing composition files.
-The MCP server never writes a returned change plan; persist it through an
-authorized filesystem tool or create it with the CLI. See [verify a generated
-change](/change-plans) for the exact pytest-target requirement, the completion
-conditions, and what the receipt does and does not prove.
-
-## Override application conventions
-
-The generated structure works with the defaults. For an application using
-different module targets or snapshot location, change the registered command:
-
-```shell
-uv run tenchi mcp \
-  --root . \
-  --routes my_app.server.routes:routes \
-  --api-routes my_app.server.routes:api_routes \
-  --preflight my_app.server.preflight:checks \
-  --evaluations my_app.server.evaluations:runner \
-  --tasks my_app.server.tasks:runner \
-  --jobs my_app.server.jobs:jobs \
-  --tools my_app.server.tools:tools \
-  --snapshot api/openapi.json \
-  --job-snapshot api/jobs.json \
-  --tool-snapshot api/tools.json \
-  --evaluation-snapshot api/evaluations.json \
-  --title "My API" \
-  --version 1.0.0
-```
-
-`routes` uses `--routes`. The map, OpenAPI diff, `check`, and `verify` tools use
-`--api-routes`; `preflight` uses `--preflight`; the task tools use `--tasks`.
-The map loads registered background jobs through `--jobs` and registered
-application tools through `--tools`. Tool discovery and compatibility also use
-`--tools`; `tools_diff`, `check`, and `verify` use `--tool-snapshot`.
-Job discovery and compatibility use `--jobs`; `jobs_diff`, `check`, and
-`verify` use `--job-snapshot`.
-`jobs_diff` and `tools_diff` reject a missing historical snapshot unless you set
-`allow_missing_baseline` for the first adoption. `verify` handles first
-adoption automatically when the corresponding default composition module was
-absent at the baseline. If the module existed but its first snapshot did not,
-use `allow_missing_job_baseline` or `allow_missing_tool_baseline` for that
-initial comparison.
-The evaluation tools use `--evaluations`; `evaluation_diff`, `check`, and
-`verify` use `--evaluation-snapshot`.
-`evaluation_diff` likewise requires `allow_missing_baseline` for an initial
-missing snapshot. `verify` handles it automatically when the default evaluation
-composition module was absent at the baseline; otherwise the first snapshot
-requires `allow_missing_evaluation_baseline`. These adoptions record a
-`job manifest baseline`, `tool manifest baseline`, or
-`evaluation manifest baseline` metadata change.
-Do not use an override to bypass an existing snapshot at a renamed or mistyped
-path. Other boundaries follow their own configured verification requirements.
-OpenAPI title, version,
-description, and security defaults come from the same literal route-module
-declarations used by `tenchi check`.
-`--title`, `--version`, `--description`, and `--security` provide the same
-explicit overrides when an application does not keep that metadata as literals.
-
-Continue with [agents](/agents) for the complete source-editing workflow
-or the [CLI reference](/cli) when an agent can run shell commands but not MCP.
+Check `schema_version` before reading structured results. A tool call can succeed while its result reports `ok: false` or `compatible: false`.

@@ -1,6 +1,6 @@
 import createMDX from "@next/mdx";
 import type { NextConfig } from "next";
-import { tenchiDarkTheme } from "./lib/syntax-theme";
+import { tenchiDarkTheme, tenchiLightTheme } from "./lib/syntax-theme";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -11,7 +11,7 @@ const withMDX = createMDX({
       [
         "@shikijs/rehype",
         {
-          themes: { light: "github-light", dark: tenchiDarkTheme },
+          themes: { light: tenchiLightTheme, dark: tenchiDarkTheme },
           addLanguageClass: true,
         },
       ],

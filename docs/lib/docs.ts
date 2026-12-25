@@ -1,328 +1,300 @@
 export const siteName = "Tenchi";
-
 export const siteDescription =
-  "Build and verify Python backends with humans and agents, using explicit contracts and plain async functions.";
-
+  "Build a Python API with typed contracts and plain async functions.";
 export const defaultSiteUrl = "https://tenchi.io";
 
 export const docsSections = [
   {
-    label: "Start",
+    label: "Get started",
     routes: [
       {
         path: "/",
         title: "Tenchi",
-        navLabel: "Overview",
+        navLabel: "Introduction",
         description: siteDescription,
         priority: 1,
       },
       {
         path: "/getting-started",
-        title: "Build your first Tenchi app",
-        navLabel: "First application",
+        title: "Quickstart",
+        navLabel: "Quickstart",
         description:
-          "Create a Tenchi application, call its API, follow one request through the code, and change its behavior.",
-        priority: 0.96,
+          "Run the starter API and test a change to how it saves todos.",
+        priority: 0.95,
       },
       {
-        path: "/build-a-feature",
-        title: "Build a feature end to end",
-        navLabel: "Build a feature",
-        description:
-          "Carry one persisted operation through its contract, port, adapters, use case, route, tests, and OpenAPI snapshot.",
+        path: "/concepts",
+        title: "Core concepts",
+        navLabel: "Core concepts",
+        description: "Follow a request from its contract to the database.",
         priority: 0.95,
+      },
+      {
+        path: "/existing-project",
+        title: "Existing projects",
+        navLabel: "Existing projects",
+        description: "Serve one endpoint in a Python project you already have.",
+        priority: 0.95,
+      },
+      {
+        path: "/agents",
+        title: "Coding agents",
+        navLabel: "Coding agents",
+        description:
+          "Give a coding agent a specific task and review its changes.",
+        priority: 0.95,
+      },
+    ],
+  },
+  {
+    label: "Building an API",
+    routes: [
+      {
+        path: "/build-a-feature",
+        title: "Add an endpoint",
+        navLabel: "Add an endpoint",
+        description: "Save a completed todo through a new PATCH endpoint.",
+        priority: 0.85,
       },
       {
         path: "/secure-todos",
         title: "Secure the todos API",
         navLabel: "Secure a feature",
-        description:
-          "Add bearer authentication and owner-scoped persistence to the todos tutorial, then test cross-user isolation.",
-        priority: 0.94,
+        description: "Limit reads and writes to each todo’s owner.",
+        priority: 0.85,
       },
-      {
-        path: "/concepts",
-        title: "How Tenchi works",
-        navLabel: "Mental model",
-        description:
-          "Understand the small application model shared by HTTP, workers, tools, tests, and agent workflows.",
-        priority: 0.94,
-      },
-      {
-        path: "/existing-project",
-        title: "Add Tenchi to an existing project",
-        navLabel: "Existing project",
-        description:
-          "Add Tenchi without the application generator and build the first complete contract, use case, ASGI application, test, and OpenAPI baseline.",
-        priority: 0.94,
-      },
-    ],
-  },
-  {
-    label: "Core",
-    routes: [
       {
         path: "/architecture",
-        title: "Structure your application",
-        navLabel: "App architecture",
-        description:
-          "Place features, use cases, policies, ports, infrastructure, and server composition where their dependencies remain explicit.",
-        priority: 0.93,
+        title: "Project structure",
+        navLabel: "Project structure",
+        description: "Find the right file for each part of a feature.",
+        priority: 0.85,
       },
       {
         path: "/contracts",
-        title: "Declare an HTTP contract",
+        title: "Contracts",
         navLabel: "Contracts",
         description:
-          "Declare methods, paths, validated inputs, responses, headers, errors, media types, examples, and runtime limits.",
-        priority: 0.9,
+          "Describe the HTTP request, successful response and possible errors.",
+        priority: 0.85,
       },
       {
         path: "/application",
-        title: "Write use cases and ports",
+        title: "Use cases and ports",
         navLabel: "Use cases and ports",
-        description:
-          "Keep behavior in plain async functions and infrastructure behind application-owned typing.Protocol ports.",
-        priority: 0.89,
+        description: "Pass a repository into an async function.",
+        priority: 0.85,
       },
       {
         path: "/server",
-        title: "Bind routes and compose the server",
+        title: "Routes and server",
         navLabel: "Routes and server",
         description:
-          "Bind contracts to use cases and create an ASGI application with explicit context, lifecycle, hook, and adapter wiring.",
-        priority: 0.88,
+          "Connect contracts to functions and build a Starlette app.",
+        priority: 0.85,
       },
       {
         path: "/responses",
-        title: "Model successful responses",
+        title: "Responses",
         navLabel: "Responses",
-        description:
-          "Model fixed and status-dependent success bodies, typed headers, media types, and controlled Starlette passthrough responses.",
-        priority: 0.84,
+        description: "Return typed headers, bodies and status codes.",
+        priority: 0.85,
       },
       {
         path: "/errors",
-        title: "Expose honest application errors",
+        title: "Errors",
         navLabel: "Errors",
-        description:
-          "Declare stable application errors and keep server, OpenAPI, and typed-client error behavior aligned.",
+        description: "Define the errors callers can handle.",
         priority: 0.85,
       },
       {
         path: "/authentication",
-        title: "Authenticate and authorize requests",
+        title: "Authentication",
         navLabel: "Authentication",
-        description:
-          "Authenticate at the HTTP boundary, authorize in use cases, and keep policies pure and reusable from every entrypoint.",
+        description: "Verify identity and check permissions.",
         priority: 0.85,
       },
       {
         path: "/testing",
-        title: "Test at the right boundary",
+        title: "Testing",
         navLabel: "Testing",
-        description:
-          "Test use cases directly and exercise complete applications through lifespan-aware typed and raw in-process clients.",
-        priority: 0.84,
+        description: "Test a function, an API call and a raw HTTP response.",
+        priority: 0.85,
       },
       {
         path: "/client",
-        title: "Call contracts with the typed client",
-        navLabel: "Typed client",
-        description:
-          "Call Tenchi contracts through async httpx with validated inputs, responses, errors, retries, and payload-safe outcomes.",
-        priority: 0.84,
+        title: "Python client",
+        navLabel: "Python client",
+        description: "Call an API with its contract and handle errors.",
+        priority: 0.85,
       },
     ],
   },
   {
-    label: "Develop",
+    label: "Development",
     routes: [
       {
-        path: "/agents",
-        title: "Let an agent change your backend",
-        navLabel: "Development workflow",
-        description:
-          "Inspect, preview, implement, check, and review backend changes with the same workflow for people and agents.",
-        priority: 0.94,
+        path: "/openapi",
+        title: "OpenAPI",
+        navLabel: "OpenAPI",
+        description: "Review a change to the API before updating its snapshot.",
+        priority: 0.85,
       },
       {
         path: "/mcp",
-        title: "Connect an agent over MCP",
-        navLabel: "Agent MCP server",
+        title: "Connect a coding agent",
+        navLabel: "Agent MCP",
         description:
-          "Connect an MCP-aware agent to Tenchi's application map, generation previews, compatibility reports, and checks.",
-        priority: 0.9,
+          "Give an editor access to inspection, previews and checks.",
+        priority: 0.85,
       },
       {
         path: "/change-plans",
-        title: "Verify a generated change",
+        title: "Change plans",
         navLabel: "Change plans",
-        description:
-          "Record the intended structure of a generated use case, then verify its wiring and planned-test execution against one Git baseline.",
-        priority: 0.9,
-      },
-      {
-        path: "/openapi",
-        title: "Review API compatibility",
-        navLabel: "OpenAPI and compatibility",
-        description:
-          "Generate OpenAPI 3.1, store canonical snapshots, and classify contract changes against a historical baseline.",
-        priority: 0.86,
+        description: "Generate a use case and verify its wiring and test.",
+        priority: 0.85,
       },
     ],
   },
   {
-    label: "Operate",
+    label: "Background work",
+    routes: [
+      {
+        path: "/execution",
+        title: "Workers and scripts",
+        navLabel: "Workers and scripts",
+        description: "Run a use case outside an HTTP request.",
+        priority: 0.85,
+      },
+      {
+        path: "/jobs",
+        title: "Background jobs",
+        navLabel: "Background jobs",
+        description: "Queue a typed message and dispatch it to a handler.",
+        priority: 0.85,
+      },
+      {
+        path: "/tasks",
+        title: "Operational tasks",
+        navLabel: "Operational tasks",
+        description: "Run maintenance commands with validated inputs.",
+        priority: 0.85,
+      },
+      {
+        path: "/reliability",
+        title: "Retries and delivery",
+        navLabel: "Retries and delivery",
+        description: "Keep database writes and deferred work in sync.",
+        priority: 0.85,
+      },
+    ],
+  },
+  {
+    label: "Production",
     routes: [
       {
         path: "/production",
-        title: "Prepare the application for production",
-        navLabel: "Production handbook",
-        description:
-          "Turn Tenchi's application model into concrete decisions for configuration, transactions, retries, workers, telemetry, and deployment.",
-        priority: 0.9,
+        title: "Production checklist",
+        navLabel: "Checklist",
+        description: "Decide what to check before a release.",
+        priority: 0.85,
       },
       {
         path: "/configuration",
-        title: "Load configuration and secrets",
+        title: "Configuration",
         navLabel: "Configuration",
-        description:
-          "Validate process configuration at startup, keep secrets out of application behavior, and wire settings at the composition root.",
-        priority: 0.82,
+        description: "Validate environment settings at startup.",
+        priority: 0.85,
       },
       {
         path: "/database",
-        title: "Own database transactions",
+        title: "Database transactions",
         navLabel: "Databases",
-        description:
-          "Own pools with lifespan, create one unit of work per request, run migrations safely, and prevent lost updates.",
-        priority: 0.84,
+        description: "Scope a transaction to each request.",
+        priority: 0.85,
       },
       {
         path: "/idempotency",
-        title: "Make operations retry-safe",
+        title: "Idempotency",
         navLabel: "Idempotency",
-        description:
-          "Reserve scoped keys, fingerprint validated input, and replay typed results without coupling application behavior to storage.",
+        description: "Replay the result of a repeated write.",
         priority: 0.85,
       },
       {
         path: "/rate-limits",
-        title: "Limit application operations",
-        navLabel: "Rate limiting",
-        description:
-          "Apply authenticated fixed-window quotas with atomic shared storage and deterministic memory-backed tests.",
-        priority: 0.83,
+        title: "Rate limits",
+        navLabel: "Rate limits",
+        description: "Apply a quota to an authenticated user.",
+        priority: 0.85,
       },
       {
         path: "/webhooks",
-        title: "Receive signed webhooks",
+        title: "Signed webhooks",
         navLabel: "Signed webhooks",
-        description:
-          "Verify exact request bytes before parsing, attach service identity, and make provider redeliveries idempotent.",
-        priority: 0.83,
-      },
-      {
-        path: "/reliability",
-        title: "Design for retries and partial failure",
-        navLabel: "Retries and workers",
-        description:
-          "Make commands safe to retry, commit deferred work through a transactional outbox, and classify worker failures.",
-        priority: 0.84,
-      },
-      {
-        path: "/execution",
-        title: "Run use cases outside HTTP",
-        navLabel: "Workers and scripts",
-        description:
-          "Run application behavior from workers and scripts with the same request validation and context-scoping guarantees.",
-        priority: 0.81,
-      },
-      {
-        path: "/jobs",
-        title: "Dispatch validated background jobs",
-        navLabel: "Background jobs",
-        description:
-          "Declare durable job messages, validate producers and consumers, and dispatch through queue-neutral handlers.",
-        priority: 0.83,
-      },
-      {
-        path: "/tasks",
-        title: "Run validated operational tasks",
-        navLabel: "Operational tasks",
-        description:
-          "Declare, discover, and safely run backfills, repairs, replays, and maintenance commands.",
-        priority: 0.82,
+        description: "Verify an incoming event before reading its payload.",
+        priority: 0.85,
       },
       {
         path: "/observability",
-        title: "Observe behavior without exposing payloads",
+        title: "Observability",
         navLabel: "Observability",
-        description:
-          "Export stable outcomes through OpenTelemetry, instrument non-HTTP work, and keep durable audit records separate.",
-        priority: 0.82,
+        description: "Measure requests without collecting payloads.",
+        priority: 0.85,
       },
       {
         path: "/preflight",
-        title: "Verify a deployment environment",
-        navLabel: "Preflight",
-        description:
-          "Run read-only, timeout-bounded checks against the environment a release is about to use.",
-        priority: 0.84,
+        title: "Preflight checks",
+        navLabel: "Preflight checks",
+        description: "Test access to deployment dependencies.",
+        priority: 0.85,
       },
       {
         path: "/deployment",
-        title: "Deploy the ASGI application",
+        title: "Deployment",
         navLabel: "Deployment",
-        description:
-          "Configure the production process, lifecycle resources, middleware, health checks, and release gates.",
-        priority: 0.8,
+        description: "Run an ASGI server and check its health.",
+        priority: 0.85,
       },
     ],
   },
   {
-    label: "AI capabilities",
+    label: "AI and tools",
     routes: [
       {
         path: "/ai",
-        title: "Add AI capabilities",
-        navLabel: "Overview",
-        description:
-          "Adopt application tools, model-provider ports, MCP endpoints, and evaluation gates when your backend needs AI behavior.",
-        priority: 0.86,
+        title: "AI features",
+        navLabel: "AI features",
+        description: "Keep a model provider behind a Python interface.",
+        priority: 0.85,
       },
       {
         path: "/tools",
-        title: "Expose use cases as AI tools",
+        title: "Application tools",
         navLabel: "Application tools",
-        description:
-          "Give existing use cases stable names, typed inputs and outputs, declared errors, and safety metadata for machine callers.",
-        priority: 0.88,
+        description: "Expose a use case to a machine caller.",
+        priority: 0.85,
       },
       {
         path: "/tool-mcp",
-        title: "Serve application tools over MCP",
-        navLabel: "Application MCP server",
-        description:
-          "Publish authenticated tools with caller-specific discovery, explicit destructive-call approval, and structured results.",
-        priority: 0.87,
+        title: "Application MCP",
+        navLabel: "Application MCP",
+        description: "Control tool discovery, approval and access.",
+        priority: 0.85,
       },
       {
         path: "/evaluations",
-        title: "Gate AI behavior with evaluations",
-        navLabel: "AI evaluations",
-        description:
-          "Set typed cases, metric thresholds, execution limits, and token or cost budgets for application-owned AI behavior.",
-        priority: 0.87,
+        title: "Evaluations",
+        navLabel: "Evaluations",
+        description: "Measure quality and usage on known inputs.",
+        priority: 0.85,
       },
       {
         path: "/fieldnotes",
-        title: "Study the cited AI reference backend",
+        title: "Fieldnotes example",
         navLabel: "Fieldnotes example",
-        description:
-          "Run and adapt a cited research backend with background indexing, authenticated application tools, evidence, and evaluation gates.",
-        priority: 0.84,
+        description: "Run a backend that answers questions with citations.",
+        priority: 0.85,
       },
     ],
   },
@@ -332,34 +304,30 @@ export const docsSections = [
       {
         path: "/cli",
         title: "CLI reference",
-        navLabel: "CLI",
-        description:
-          "Look up commands for scaffolding, generation, inspection, compatibility, operational entrypoints, and verification.",
-        priority: 0.8,
+        navLabel: "CLI commands",
+        description: "Look up a Tenchi command or option.",
+        priority: 0.85,
       },
       {
         path: "/reference",
-        title: "Python module reference",
-        navLabel: "Python modules",
-        description:
-          "Map Tenchi's supported modules to the declarations, protocols, exceptions, and runtime helpers each one owns.",
-        priority: 0.76,
+        title: "Python API",
+        navLabel: "Python API",
+        description: "Find a public symbol and its module.",
+        priority: 0.85,
       },
       {
         path: "/stability",
-        title: "Upgrade Tenchi safely",
-        navLabel: "Stability and releases",
-        description:
-          "Understand Tenchi's pre-1.0 compatibility expectations, versioned surfaces, and upgrade workflow.",
-        priority: 0.74,
+        title: "Releases and upgrades",
+        navLabel: "Upgrading",
+        description: "Check compatibility when updating Tenchi.",
+        priority: 0.85,
       },
       {
         path: "/comparisons",
-        title: "Choose the right framework",
+        title: "Choosing a framework",
         navLabel: "Comparisons",
-        description:
-          "Compare Tenchi with FastAPI, Starlette, Litestar, and Django Ninja, including when another framework is the better choice.",
-        priority: 0.9,
+        description: "Compare how Python frameworks define an endpoint.",
+        priority: 0.85,
       },
     ],
   },

@@ -1,26 +1,25 @@
-# Test at the right boundary
+# Testing
 
-Test behavior at the narrowest useful boundary: use cases directly for
-application logic, the typed client for contract behavior, and raw HTTP for
-exact envelopes and headers.
+Test a rule directly. Use HTTP when the status, serialization or transaction matters.
 
-## Test use cases directly
+## Call the function
+
+In the starter’s feature tests, use the memory repository.
 
 ```python
-async def test_create_todo_persists() -> None:
+async def test_create_todo() -> None:
     repository = MemoryTodoRepository()
     context = AppContext(todos=repository)
 
     todo = await create_todo(CreateTodo(title="Buy milk"), context)
 
     assert todo.completed is False
-    assert await repository.get(todo.id) == todo
+    assert await repository.list() == [todo]
 ```
 
-These tests need no ASGI application and make authorization and domain behavior
-easy to exercise.
+## Check a typed response
 
-## Use the typed in-process client
+Use `open_client` inside an async test. Pass an application built with a temporary database. The context manager starts and stops its lifespan.
 
 ```python
 from tenchi.testing import open_client
@@ -36,12 +35,9 @@ assert created.body.title == "Buy milk"
 assert created.headers.location.endswith(created.body.id)
 ```
 
-`open_client()` runs the application lifespan and uses httpx's ASGI transport.
-It provides the same contract validation as a network client.
-Pass `observers=` to collect the same payload-safe `ClientOutcome` values that
-a deployed client emits.
+## Check invalid input
 
-## Assert raw HTTP behavior
+Use `open_http` to send a request that a typed client would reject locally.
 
 ```python
 from tenchi.testing import open_http
@@ -58,114 +54,16 @@ assert response.headers["x-tenchi-error-source"] == "framework"
 assert response.json()["code"] == "VALIDATION_ERROR"
 ```
 
-Use raw HTTP for malformed input, media types, request IDs, middleware,
-application error envelopes, and other wire-level behavior.
+## Run the tests
 
-## Replace ports, not framework internals
+```shell
+uv run pytest app/features/todos/tests
+uv run pytest tests
+uv run tenchi check
+```
 
-Build a fresh application around memory adapters for behavior-focused
-integration tests. Use temporary real adapters when lifecycle, transactions,
-or persistence are the behavior under test; the generated starter verifies
-that todos survive a new application instance against the same temporary
-SQLite database. Avoid monkeypatching route dispatch or internal Tenchi
-functions—the purpose of these tests is to exercise the real boundary.
+The last command also checks formatting, types, architecture and snapshots. For persistence, [reopen the database](/build-a-feature#test-the-change) before asserting the saved result.
 
 ## Verify store adapters
 
-Run Tenchi's conformance checks against each idempotency or rate-limit adapter
-you plan to deploy:
-
-```python
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-
-from tenchi.idempotency import IdempotencyStore
-from tenchi.testing import verify_idempotency_store
-
-
-class TestClock:
-    def __init__(self, value: float = 1_000.0) -> None:
-        self.value = value
-
-    def __call__(self) -> float:
-        return self.value
-
-    def advance(self, seconds: float) -> None:
-        self.value += seconds
-
-
-clock = TestClock()
-
-
-@asynccontextmanager
-async def open_store() -> AsyncGenerator[IdempotencyStore]:
-    async with open_test_connection() as connection:
-        try:
-            yield PostgresIdempotencyStore(connection, clock=clock)
-        except BaseException:
-            await connection.rollback()
-            raise
-        else:
-            await connection.commit()
-
-
-async def test_postgres_idempotency_store_conforms() -> None:
-    await verify_idempotency_store(open_store, advance=clock.advance)
-```
-
-Replace `open_test_connection()` and `PostgresIdempotencyStore` with your
-adapter's test connection and constructor. `open_store()` must open a fresh
-independently usable scope over one shared test backend. A successful scope
-must persist before it exits. The adapter and the `advance(seconds)` callback
-must use the same deterministic clock; the callback may be synchronous or
-asynchronous.
-
-`verify_idempotency_store()` checks the reservation, replay, conflict,
-expiration, token-fencing, identity-isolation, and concurrent-winner rules.
-It advances the clock while work is in progress and uses a longer retention
-period than the reservation lease. A completed result must remain replayable
-for the full retention period measured from completion.
-Use `verify_rate_limit_store()` with the same factory shape for fixed-window
-capacity, rejected costs, reset boundaries, policy changes, isolation, and
-concurrent admission. Failures raise `StoreConformanceError` with the store
-kind, case name, and reason.
-
-These checks verify the protocol state machine. Keep separate integration tests
-for behavior outside that contract: transaction rollback with application
-writes, migrations, cleanup, backend clock configuration, and coordination
-across the processes or hosts you deploy.
-
-## Keep boundary snapshots reproducible
-
-Generated applications include a test that runs:
-
-```python
-from tenchi.cli import main
-
-
-def test_openapi_snapshot_is_current() -> None:
-    assert main(["openapi", "--check", "openapi.json"]) == 0
-```
-
-This checks exact drift. Compatibility belongs in CI against a historical
-baseline; see [OpenAPI and compatibility](/openapi).
-
-When the application adds durable jobs, application tools, or evaluations,
-add the matching test so their snapshots stay exact too:
-
-```python
-from tenchi.cli import main
-
-
-def test_tool_snapshot_is_current() -> None:
-    assert main(["tools", "--check", "tools.json"]) == 0
-```
-
-The job and evaluation variants call `["jobs", "--check", "jobs.json"]` and
-`["eval", "snapshot", "--check", "evaluations.json"]`. In 0.21 (in
-development), `tenchi new my_app --with jobs` and `--with tools` include
-the selected snapshot tests and policy stages. `tenchi new --full`
-generates all three. Run the matching `--diff` command before replacing any of
-these snapshots: the exact test proves reproducibility, and the historical
-diff proves compatibility. See [background jobs](/jobs), [application
-tools](/tools), and [AI evaluations](/evaluations) for each workflow.
+Use `verify_idempotency_store` or `verify_rate_limit_store` from `tenchi.testing` with a fresh store and a controllable clock. Test the actual production adapter as well as any in-memory substitute.

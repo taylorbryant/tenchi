@@ -1,51 +1,17 @@
-import { Callout } from "@/components/callout";
+# Application MCP
 
-# Serve application tools over MCP
+Let authenticated callers discover and run your [application tools](/tools) over MCP. For repository access from an editor, see [Agent MCP](/mcp).
 
-Use `tenchi.mcp` to expose a registered `ToolGroup` to Model Context Protocol
-(MCP) clients. The adapter publishes each tool's JSON Schemas and safety
-annotations, authenticates discovery and invocation, and executes calls through
-the caller's `ToolRunner`.
-
-Payload `format` keywords are annotations. Pydantic validates typed input
-formats, so optional jsonschema format packages cannot impose different
-datetime or time rules on MCP calls. Other input schema assertions remain
-enabled. See [response validation](/responses) for the shared format policy.
-
-<Callout type="note" title="This is your application's MCP server">
-  `tenchi.mcp` serves the application tools you declared. The `tenchi mcp` CLI
-  command is a separate development server that lets agents inspect and
-  validate a Tenchi repository.
-</Callout>
-
-## Install the MCP integration
-
-Add the optional dependency to the environment that will run the server:
+## Start a server
 
 ```shell
 uv add "tenchi[mcp]"
 ```
 
-Tenchi uses the stable 2.x line of the official MCP Python SDK.
+Use `create_tool_mcp_server` with a tool group, an authentication function and a runner factory. The example uses your token directory and the user-specific runner from the tools guide.
 
-Keep it as a development dependency only when you use the agent server
-and do not expose application tools at runtime.
-
-## Authenticate and create the server
-
-Authentication is application-owned. The callback receives the MCP request id
-and, for HTTP transports, a detached, read-only copy of the request headers
-with lowercase names. `McpRequest` representations omit that mapping, so
-logging the request object does not disclose credentials. Resolve identity
-from those headers, then build a runner whose context carries the authenticated
-principal:
-
-<Callout type="warning" title="Upgrading from MCP SDK v1">
-  Replace `request.transport_request.headers` with `request.headers` and handle
-  `None` for stdio or direct in-process calls. Application MCP results now use
-  `schema_version: 2`; the transport-neutral `tools.json` manifest remains at
-  version 1.
-</Callout>
+<details id="app-server-mcp-py">
+<summary>app/server/mcp.py</summary>
 
 ```python
 # app/server/mcp.py
@@ -85,89 +51,20 @@ mcp = create_tool_mcp_server(
 app = mcp.streamable_http_app()
 ```
 
-Serve the returned ASGI application with its lifespan enabled:
+</details>
 
 ```shell
 uv run uvicorn app.server.mcp:app
 ```
 
-The default Streamable HTTP endpoint is `/mcp`. Tenchi uses the MCP SDK's
-stateless HTTP mode, so calls do not depend on sticky routing to an in-memory
-MCP session. Application resources still follow the lifespan and context
-wiring in each caller's `ToolRunner`. Transport rules are listed under
-[Constraints](#constraints). The SDK-compatible `session_idle_timeout` and
-`max_sessions` arguments are accepted but unused because Tenchi requires
-stateless HTTP.
+Keep the example local. For a remote deployment configure allowed hosts and origins for your public address, and terminate TLS at a trusted boundary.
 
-When your process configures an OpenTelemetry provider, MCP v2 also emits
-protocol-level telemetry. That complements Tenchi's payload-safe HTTP,
-use-case, and tool outcomes; it does not replace application authorization or
-Tenchi outcome observers.
+## Limit access
 
-The MCP SDK's default DNS-rebinding policy accepts loopback hosts for local
-development. Configure the public host—and any browser origins you
-allow—before deployment:
+Authentication applies to discovery and calls. Supply `allow_tool=allow_tool` to filter discovery by caller. Tenchi checks visibility again on invocation. Each use case must also check the caller’s access to its data.
 
-```python
-from mcp.server.transport_security import TransportSecuritySettings
-
-mcp = create_tool_mcp_server(
-    tools=tools,
-    authenticate=authenticate,
-    runner_factory=lambda user: create_user_tool_runner(
-        database_path=DATABASE_PATH,
-        user=user,
-    ),
-    transport_security=TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=["mcp.example.com"],
-        allowed_origins=["https://console.example.com"],
-    ),
-)
-
-app = mcp.streamable_http_app()
-```
-
-Requests with another `Host` or `Origin` are rejected before authentication.
-Use your deployed host names rather than the placeholders above.
-
-To mount `app` inside another Starlette application, explicitly enter the MCP
-app's lifespan from the parent lifespan; Starlette does not run a mounted
-sub-application's lifespan automatically:
-
-```python
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
-from starlette.applications import Starlette
-from starlette.routing import Mount
-
-mcp_app = mcp.streamable_http_app()
-
-
-@asynccontextmanager
-async def lifespan(app: Starlette) -> AsyncIterator[None]:
-    del app
-    async with mcp.session_manager.run():
-        yield
-
-
-app = Starlette(
-    routes=[Mount("/tools", app=mcp_app)],
-    lifespan=lifespan,
-)
-```
-
-This mount serves MCP at `/tools/mcp`. Deployment remains responsible for TLS,
-trusted hosts, origin policy, edge rate limits, and any network-level access
-control.
-
-Authentication runs again for every `tools/list` and `tools/call` request.
-
-## Limit discovery per caller
-
-Use `allow_tool` when different principals should discover different tool
-names. In this example, `allowed_tools` is application-owned identity data:
+<details id="filter-tools-by-principal">
+<summary>Filter tools by principal</summary>
 
 ```python
 from typing import Any
@@ -180,22 +77,12 @@ def allow_tool(user: User, declaration: Tool[Any, Any]) -> bool:
     return declaration.name in user.allowed_tools
 ```
 
-Pass the callback to `create_tool_mcp_server(allow_tool=allow_tool)`. The
-adapter applies it during discovery and rechecks it before every call. A hidden
-tool behaves like an unknown tool.
+</details>
 
-Discovery filtering is not business authorization. Use cases still assert
-identity and enforce policies because the same behavior may run through HTTP,
-a job, a script, or a direct test.
+For destructive calls, pass `approve=approve`. Bind the decision to the user, tool and validated input. A missing callback returns `approval_required`. Refusal returns `approval_denied`.
 
-## Require approval for destructive tools
-
-A tool declared with `destructive=True` cannot run until an `approve` callback
-accepts that principal, tool declaration, and normalized JSON input. Tenchi
-validates the input once, gives the callback a JSON copy with serialization
-aliases applied, and passes the validated Python value to the use case. Changes
-to the callback's copy cannot change the invocation. Here, `approvals` is an
-application-owned durable store that consumes one approval for the exact call:
+<details id="consume-an-approval-for-this-call">
+<summary>Consume an approval for this call</summary>
 
 ```python
 from typing import Any
@@ -216,44 +103,14 @@ async def approve(
     )
 ```
 
-Without an approval callback, the call returns `approval_required`. A callback
-that returns `False` produces `approval_denied`. Both return ordinary MCP tool
-results rather than JSON-RPC protocol errors. The results set MCP's `isError`
-flag and retain structured details, so a client can inspect the reason, obtain
-approval out of band, and retry. The adapter validates input and obtains
-approval before opening the tool runner's lifespan or context.
+</details>
 
-<Callout type="warning" title="Approval does not replace authorization">
-  Approval answers whether this caller may attempt this exact destructive
-  action now. The use case must still enforce ownership, roles, quotas,
-  idempotency, and domain policy.
-</Callout>
+## Read the result
 
-## Understand MCP input and output
+Check `schema_version` and `ok`. A failed call sets `isError` and returns a structured error. Invalid arguments have kind `invalid_input`.
 
-MCP requires object-shaped tool arguments. Tenchi maps declarations
-predictably:
-
-| Declared request | MCP arguments |
-| --- | --- |
-| Pydantic model or object schema | The declared fields directly |
-| Scalar, list, or union | `{ "input": <value> }` |
-| No request | `{}` |
-
-Every call returns a versioned structured result:
-
-```json
-{
-  "schema_version": 2,
-  "ok": true,
-  "result": {
-    "id": "project_123",
-    "name": "Launch"
-  }
-}
-```
-
-Expected failures use the same envelope:
+<details id="declared-error-result">
+<summary>Declared error result</summary>
 
 ```json
 {
@@ -267,115 +124,4 @@ Expected failures use the same envelope:
 }
 ```
 
-The published output schema enumerates each tool's declared application error
-codes. Undeclared `AppError` values and unexpected exceptions become a generic
-`failed` result. Invalid output becomes `invalid_result`; neither result
-contains exception text, request input, or the invalid value.
-
-Every `ok: false` result also sets MCP's standard `isError` flag. Generic MCP
-hosts can use that signal to recognize an unsuccessful tool execution, while
-clients that understand Tenchi can inspect the structured `error.kind`, stable
-application error code, and safe details. These remain tool results rather than
-JSON-RPC protocol errors.
-
-`TOOL_MCP_PROTOCOL_VERSION` identifies this envelope and schema mapping. Tenchi
-uses a new version whenever the wire shape changes.
-
-## Run a trusted local stdio server
-
-For a local process launched on behalf of one trusted user, the authentication
-callback can return a fixed principal:
-
-```python
-from app.server.runtime import DATABASE_PATH
-from tenchi.mcp import create_tool_mcp_server
-
-
-mcp = create_tool_mcp_server(
-    tools=tools,
-    authenticate=lambda request: local_operator,
-    runner_factory=lambda user: create_user_tool_runner(
-        database_path=DATABASE_PATH,
-        user=user,
-    ),
-)
-
-if __name__ == "__main__":
-    mcp.run(transport="stdio")
-```
-
-The process credentials and configured principal define who the stdio client
-acts as. Do not use a shared, privileged principal for untrusted clients.
-
-## Verify the integration
-
-Protect the transport-neutral tool contract before testing the adapter:
-
-```shell
-uv run tenchi tools --diff tools.json
-uv run tenchi tools --check tools.json
-```
-
-The snapshot covers the names, JSON Schemas, declared errors, and safety
-annotations this MCP server publishes. Use `--diff-ref` in pull requests so the
-baseline comes from before the branch. The application MCP result envelope has
-its own protocol version, separate from the tool manifest and agent
-results. If you parse the envelope directly, check that version and update
-your integration before accepting an unsupported one.
-
-For an integration test, create a server with a fixed test principal instead
-of the HTTP authentication callback. After seeding one project visible to
-`test_user` in `test_database_path`, run discovery and execution through an
-in-memory MCP session:
-
-```python
-from mcp.client import Client
-from tenchi.mcp import create_tool_mcp_server
-
-
-test_mcp = create_tool_mcp_server(
-    tools=tools,
-    authenticate=lambda request: test_user,
-    runner_factory=lambda user: create_user_tool_runner(
-        database_path=test_database_path,
-        user=user,
-    ),
-)
-
-
-async with Client(test_mcp) as client:
-    listed = await client.list_tools()
-    result = await client.call_tool(
-        "projects.search",
-        {},
-    )
-
-assert [item.name for item in listed.tools] == ["projects.search"]
-assert result.structured_content == {
-    "schema_version": 2,
-    "ok": True,
-    "result": [{"id": "project_123", "name": "Launch"}],
-}
-```
-
-The in-memory transport still runs authentication and visibility callbacks. A
-real HTTP transport additionally supplies `McpRequest.headers`.
-
-## Constraints
-
-- Application MCP supports the SDK's Streamable HTTP transport and stdio.
-  `stateless_http=False` is rejected because authentication and visibility are
-  evaluated independently for every request.
-- The inherited `sse_app()` and `run_sse_async()` entrypoints are rejected.
-  Legacy SSE cannot carry an independently authenticated request-header scope
-  without weakening the identity and visibility guarantees on this page.
-- `McpRequest.headers` is `None` for stdio and direct in-process calls, and its
-  representations omit the header mapping.
-- Authentication or visibility failures during discovery return one generic
-  `Tool discovery failed.` MCP error. Callback exception messages and the
-  failed stage are not returned to the client.
-- A tool declared with `destructive=True` cannot run without an `approve`
-  callback that accepts the exact call.
-- `TOOL_MCP_PROTOCOL_VERSION` changes whenever the result envelope or schema
-  mapping changes. The transport-neutral `tools.json` manifest carries its own
-  version.
+</details>

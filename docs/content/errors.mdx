@@ -1,33 +1,24 @@
-import { Callout } from "@/components/callout";
+# Errors
 
-# Expose honest application errors
+Give each expected failure a stable code, status and message. Clients can branch on the code even if the wording changes.
 
-Application errors are stable public outcomes. Define them once, raise them
-from use cases, and declare which contracts may expose them.
+## Declare the error
 
-## Define and declare an error
+In `app/shared/errors.py`, define the error once.
 
 ```python
-from tenchi.errors import AppError, ErrorDef
-
+from tenchi.errors import ErrorDef
 
 todo_not_found = ErrorDef(
-    code="TODO_NOT_FOUND",
-    status=404,
-    message="Todo not found",
-)
-
-
-get_todo_contract = contract(
-    method="GET",
-    path="/todos/{todo_id}",
-    params=GetTodoParams,
-    response=Todo,
-    errors=(todo_not_found,),
+    code="TODO_NOT_FOUND", status=404, message="Todo not found"
 )
 ```
 
-Raise the definition with request-specific safe details:
+Import it in the contract and set `errors=(todo_not_found,)`. For a shared failure, use `route_group(errors=...)` and pass the same definitions to `Client(errors=...)`.
+
+## Raise it in the use case
+
+Import `AppError` from `tenchi.errors`. For a repository with a `get` method, handle a missing result explicitly.
 
 ```python
 async def get_todo(params: GetTodoParams, context: AppContext) -> Todo:
@@ -37,93 +28,8 @@ async def get_todo(params: GetTodoParams, context: AppContext) -> Todo:
     return todo
 ```
 
-## Return declared error headers
-
-List any application-owned response headers on the definition, then provide
-their values when raising the error:
-
-```python
-from tenchi.errors import AppError, ErrorDef
-
-
-write_temporarily_unavailable = ErrorDef(
-    code="WRITE_TEMPORARILY_UNAVAILABLE",
-    status=503,
-    message="Todo writes are temporarily unavailable",
-    headers=("Retry-After",),
-)
-
-
-create_todo_contract = contract(
-    method="POST",
-    path="/todos",
-    request=CreateTodo,
-    response=Todo,
-    errors=(write_temporarily_unavailable,),
-)
-
-
-async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
-    if not await context.todos.accepting_writes():
-        raise AppError(
-            write_temporarily_unavailable,
-            headers={"Retry-After": "30"},
-        )
-    return await context.todos.create(title=request.title)
-```
-
-Tenchi rejects undeclared or unsafe header values, documents declared headers
-in OpenAPI, and validates them in the typed client. The built-in `RATE_LIMITED`
-error uses the same mechanism for its `Retry-After` value. See [Limit
-application operations](/rate-limits) for the store and scoping model.
+The caller receives status `404` and a JSON body containing `code`, `message` and the supplied `details`. Include only details the caller may see.
 
 ## The honesty rule
 
-An `AppError` maps to its declared status only when the matched contract or a
-containing route group declares that definition. An undeclared application
-error becomes a framework-owned `500` instead of leaking an undocumented
-behavior.
-
-The same rule applies to errors raised by authentication hooks. Every private
-route that can receive an authentication failure must declare it directly or
-through a route group.
-
-## Error envelope
-
-Application and framework errors use one flat shape:
-
-```json
-{
-  "code": "TODO_NOT_FOUND",
-  "message": "Todo not found",
-  "details": { "todo_id": "abc123" },
-  "request_id": "01J..."
-}
-```
-
-Every error response carries `x-tenchi-error-source: app | framework`.
-Framework failures use stable codes for validation, media types, body limits,
-timeouts, missing routes, and internal contract violations.
-
-OpenAPI narrows `code` to the exact values available at each response status
-and documents the error-source header. Every operation includes the
-framework-owned `500` response used for unexpected or undeclared failures.
-Authentication errors appear when you declare them on the protected contract
-or route group; configuring an OpenAPI security scheme does not invent an
-application-specific 401 or 403.
-
-## Client symmetry
-
-The typed client raises declared `AppError` values. An undocumented status,
-invalid envelope, wrong error source, mismatched media type, or invalid success
-body or headers raises `UnexpectedResponseError`.
-
-Pass shared group errors to `Client(errors=...)` when the server declares them
-at a route-group boundary. This keeps client and server error semantics
-symmetric.
-
-<Callout type="warning" title="Details are public">
-  Treat `message`, `details`, and declared headers as API data. Do not include
-  exception text, SQL, tokens, or internal identifiers that callers should not
-  receive.
-</Callout>
+Check `x-tenchi-error-source`. A declared application error has source `app`. An undeclared `AppError` becomes a generic `500` with source `framework`. Check errors raised by [hooks](/authentication) as well as the use case.

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { Landscape } from "@/components/landscape";
 import { PrevNext } from "@/components/prev-next";
 import { docsContent } from "@/lib/content";
 import { type DocsPath, docsRoutes, getDocsRoute } from "@/lib/docs";
@@ -36,8 +37,14 @@ export default async function DocsPage({ params }: PageProps) {
   if (!path) notFound();
   const Content = docsContent[path];
   return (
-    <div className="py-14 lg:py-20">
-      <Content />
+    <div className="grid min-w-0 gap-12">
+      <article
+        className="prose relative min-w-0 max-w-[80ch]"
+        data-home={path === "/" || undefined}
+      >
+        <Content />
+        {path === "/" && <Landscape />}
+      </article>
       <PrevNext path={path} />
     </div>
   );
