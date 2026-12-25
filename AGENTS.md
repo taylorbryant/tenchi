@@ -91,8 +91,8 @@ conversation history. Apply these defaults to implementation and review:
   - `execution.py` — `execute`/`open_context`: run use cases with the
     server's boundary guarantees from any entrypoint (workers, scripts).
   - `client.py` — the contract-driven typed httpx client and payload-safe
-    outbound outcomes. `_client_validation.py` handles adapter preflight and
-    parameter round trips. `_request_numbers.py` checks finite input on both
+    outbound outcomes. `_client_requests.py` builds path, query, body, and headers.
+    `_client_validation.py` handles adapter preflight and parameter round trips. `_request_numbers.py` checks finite input on both
     client and server.
   - `opentelemetry.py` — the optional payload-safe OpenTelemetry observer
     bundle; applications own SDK providers, exporters, and shutdown.
