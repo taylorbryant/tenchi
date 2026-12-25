@@ -7,6 +7,8 @@ versions may change the public API.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-24
+
 ### Added
 
 - CLI and coding-agent MCP `check` now start with a local `policy` step.
@@ -25,6 +27,10 @@ versions may change the public API.
 
 ### Changed
 
+- The documentation pairs shorter guides with expandable examples. New
+  walkthroughs cover building a private bookmarks API and reviewing a coding
+  agent’s changes. The Python reference and troubleshooting guide explain
+  common errors and how to fix them.
 - Missing default job and tool groups now point to the relevant setup preview.
   Snapshot drift messages explain how to review compatibility before writing.
 - Extracted planned-test inspection from verification, separated starter JSON
@@ -37,6 +43,8 @@ versions may change the public API.
 
 - Application maps retain registered routes in namespace packages and omit
   ownership edges when the feature has no corresponding node.
+- `llms-full.txt` preserves blank lines in code blocks so copied Python
+  examples keep their formatting.
 
 ## [0.20.0] - 2026-12-24
 
