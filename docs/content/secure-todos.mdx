@@ -578,6 +578,8 @@ async def test_owners_are_isolated_across_a_restart(tmp_path: Path) -> None:
             rejected = await http.patch(url, headers=BOB_HEADERS)
             assert rejected.status_code == 404
             assert rejected.json()["code"] == "TODO_NOT_FOUND"
+            assert rejected.json()["message"] == "Todo not found"
+            assert rejected.json()["request_id"] == rejected.headers["x-request-id"]
             assert rejected.headers["x-tenchi-error-source"] == "app"
         listed = await http.get("/todos", headers=ALICE_HEADERS)
         assert listed.json() == [created.body.model_dump()]

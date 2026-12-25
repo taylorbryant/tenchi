@@ -2,6 +2,18 @@
 
 Follow `POST /todos` from an HTTP request to a saved record in the [starter app](/getting-started).
 
+```text
+Contract  POST /todos
+   │ route(...)
+   ▼
+Use case  create_todo
+   │ context.todos
+   ▼
+Port      TodoRepository
+   ▲ implements
+Adapter   SQLite
+```
+
 ## Describe the request
 
 In `app/features/todos/`, `schemas.py` defines `CreateTodo` and `Todo`. The **contract** in `contracts.py` uses those types to describe the body a caller sends and the result it gets back.
@@ -29,4 +41,4 @@ Tenchi validates the ordinary JSON response before the starter commits the trans
 uv run tenchi map --feature todos
 ```
 
-Use the paths in the map to find the [contract](/contracts), [repository](/application) and [tests](/testing).
+Use the paths in the map to find the [contract](/contracts), [repository](/application) and [tests](/testing). Then [build a feature](/new-feature) with its own port and adapters.

@@ -58,6 +58,8 @@ describe("documentation", () => {
     expect(new Set(docsRoutes.map((r) => r.path)).size).toBe(docsRoutes.length);
     expect(getSectionLabel("/getting-started")).toBe("Get started");
     expect(getSectionLabel("/agents")).toBe("Get started");
+    expect(getSectionLabel("/new-feature")).toBe("Building an API");
+    expect(getSectionLabel("/troubleshooting")).toBe("Reference");
     expect(getSectionLabel("/mcp")).toBe("Development");
     expect(getSectionLabel("/tool-mcp/")).toBe("AI and tools");
   });
@@ -151,6 +153,25 @@ describe("documentation", () => {
     expect(cleaned).toContain("Text.");
     expect(cleaned).toContain("print(1)");
     expect(cleaned).not.toContain("# Title");
+  });
+
+  test("agent guides preserve code blocks verbatim, including blank lines", () => {
+    const fences = /```[^\n`]*\n[\s\S]*?```/g;
+    for (const route of docsRoutes) {
+      const source = readFileSync(pagePath(route.path), "utf8");
+      expect(cleanPage(source).match(fences)).toEqual(source.match(fences));
+    }
+  });
+
+  test("agents can match each feature file to its code block", () => {
+    const source = readFileSync(pagePath("/new-feature"), "utf8");
+    const text = cleanPage(source);
+    const files = [...source.matchAll(/<summary>(.+\.py)<\/summary>/g)];
+    expect(files.length).toBeGreaterThan(0);
+    expect(text).not.toContain("<details");
+    for (const [, filename] of files) {
+      expect(text).toContain(`${filename}\n\n\`\`\`python\n# ${filename}\n`);
+    }
   });
 
   test("shared shell keeps its mobile interaction safeguards", () => {

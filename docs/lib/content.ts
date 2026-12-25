@@ -24,6 +24,7 @@ import Idempotency from "@/content/idempotency.mdx";
 import Overview from "@/content/index.mdx";
 import Jobs from "@/content/jobs.mdx";
 import Mcp from "@/content/mcp.mdx";
+import NewFeature from "@/content/new-feature.mdx";
 import Observability from "@/content/observability.mdx";
 import OpenApi from "@/content/openapi.mdx";
 import Preflight from "@/content/preflight.mdx";
@@ -39,6 +40,7 @@ import Tasks from "@/content/tasks.mdx";
 import Testing from "@/content/testing.mdx";
 import ToolMcp from "@/content/tool-mcp.mdx";
 import Tools from "@/content/tools.mdx";
+import Troubleshooting from "@/content/troubleshooting.mdx";
 import Webhooks from "@/content/webhooks.mdx";
 import type { DocsPath } from "@/lib/docs";
 
@@ -46,6 +48,7 @@ export const docsContent: Record<DocsPath, ComponentType> = {
   "/": Overview,
   "/getting-started": GettingStarted,
   "/build-a-feature": BuildAFeature,
+  "/new-feature": NewFeature,
   "/secure-todos": SecureTodos,
   "/existing-project": ExistingProject,
   "/concepts": Concepts,
@@ -83,5 +86,6 @@ export const docsContent: Record<DocsPath, ComponentType> = {
   "/agents": Agents,
   "/mcp": Mcp,
   "/reference": Reference,
+  "/troubleshooting": Troubleshooting,
   "/stability": Stability,
 };

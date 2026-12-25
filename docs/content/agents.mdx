@@ -1,52 +1,116 @@
 # Coding agents
 
-Give a coding agent a concrete behavior to change. The starter includes `AGENTS.md` and a project-local [MCP configuration](/mcp). For a list of guides an agent can read, use [llms.txt](https://tenchi.io/llms.txt).
+Ask an agent to limit todo titles to 120 characters. You’ll see how to check its work and catch a change that breaks existing clients.
+
+The starter includes `AGENTS.md` and [MCP configuration](/mcp). Agents can read the [guide index](https://tenchi.io/llms.txt) or [all guides as text](https://tenchi.io/llms-full.txt).
 
 ## Try a task
 
-Commit the [starter app](/getting-started) with its snapshots. Save the commit before editing.
+Start with an untouched [starter](/getting-started#run-the-starter). Stop the server. From `my_app`, commit the starter and its snapshot. Keep this shell open.
 
 ```shell
+git init
+git add .
+git commit -m "Start with Tenchi"
 BASE_REF=$(git rev-parse HEAD)
 ```
 
-Give your agent this prompt.
+Give your agent this prompt. The rest of the guide shows the steps to expect if you follow along.
 
 ```text
-Read AGENTS.md and inspect the todos feature. Limit titles
-to 120 characters. Test that 120 characters pass and 121 fail.
-Show me the OpenAPI diff before updating the snapshot.
-Run tenchi check when finished.
+Read AGENTS.md and inspect the todos feature. Limit new
+todo titles to 120 characters. Test that 120 pass and 121
+fail without saving. Show me the OpenAPI diff and wait
+before updating the snapshot. Then run check and verify
+against the starting commit. Report any compatibility risk.
 ```
 
 ## Inspect and preview
 
 ```shell
 uv run tenchi map --feature todos --json
+```
+
+Look for two registered contracts, `POST /todos` and `GET /todos`. Follow `create_todo_contract` in `app/features/todos/contracts.py` to `CreateTodo` in `schemas.py`. Limit that input so the API can still return older, longer titles.
+
+<details id="inspect-other-changes">
+<summary>Inspect the whole app or preview a new feature</summary>
+
+```shell
+uv run tenchi map --json
+uv run tenchi map --impact port:todos.TodoRepository
 uv run tenchi make feature notes --dry-run --json
 ```
 
-Use `uv run tenchi map --json` for the whole app. The map points to definitions, bindings and tests. Follow unresolved references in the source. The second command previews a separate feature without creating it. Generators leave existing files and wiring to you.
+Copy an exact node ID from the map for `--impact`. Follow unresolved references in the code. The last command previews [new feature files](/new-feature) without writing them. This title change needs no new files.
 
-To focus on the repository port, copy its node ID from the map.
+</details>
+
+## Reproduce the failure
+
+Append this test to `tests/test_http.py`. The starter already imports the helpers.
+
+```python
+async def test_title_limit(tmp_path: Path) -> None:
+    async with open_http(build_app(str(tmp_path / "todos.db"))) as http:
+        accepted = await http.post("/todos", json={"title": "a" * 120})
+        rejected = await http.post("/todos", json={"title": "a" * 121})
+        listed = await http.get("/todos")
+
+    assert accepted.status_code == 201
+    assert rejected.status_code == 422
+    assert listed.json() == [accepted.json()]
+```
 
 ```shell
-uv run tenchi map --impact port:todos.TodoRepository
+uv run pytest tests/test_http.py -k test_title_limit
 ```
+
+Expect `201 == 422`. The original API accepts 121 characters.
 
 ## Review the result
 
-From the same shell, check the diff and the verification result.
+In `app/features/todos/schemas.py`, replace just `CreateTodo`. Keep the imports and `Todo`.
+
+```python
+class CreateTodo(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+```
 
 ```shell
+uv run pytest tests/test_http.py -k test_title_limit
+git status --short
 git diff
+uv run tenchi openapi --diff openapi.json
+```
+
+The test passes. Only the input model and test should have changed. The diff command exits with status `1`.
+
+```text
+BREAKING
+  - POST /todos request body application/json property 'title': maxLength constraint changed
+```
+
+Stop here for review. If existing clients must keep sending longer titles, keep the original contract and agree on a migration. For this local exercise, approve the change to see how verification handles it.
+
+## Check and verify
+
+```shell
+uv run tenchi openapi --write openapi.json
 uv run tenchi check --json
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-Check both boundary cases. Adding `maxLength: 120` narrows the accepted input. Even after you approve the snapshot and `check` passes, expect `verify` to flag the [compatibility change](/openapi) against the original commit.
+| Result | What to look for |
+| --- | --- |
+| `check` | `ok: true` and seven passing steps. The snapshot matches the code. |
+| `verify` | Exit `1`, `ok: false`, `openapi.status` of `incompatible` and one breaking change. |
 
-A passing result records checks and compatibility against that commit. You decide whether the assertions cover the task. A [change plan](/change-plans) also checks the wiring and execution of a generated test.
+The new snapshot can’t erase the difference from the original commit. The agent’s handoff should make that risk clear.
+
+> The API saved 120 characters and rejected 121 with `422`. Local checks passed. Existing clients that send longer titles will break.
+
+Read the assertions before accepting the work. A [change plan](/change-plans) can also check the wiring and execution of a generated test. [Troubleshoot unexpected failures](/troubleshooting) before changing the baseline.
 
 ## Before deployment
 

@@ -1,0 +1,68 @@
+# Troubleshooting
+
+Start in the app root. For a failed request, keep the status, error code, `x-tenchi-error-source` and [request ID](/errors#trace-a-failure). For a failed check, find the first failing step in `uv run tenchi check`.
+
+## A new route returns 404
+
+Run `uv run tenchi routes`. If the method and path are missing, bind the contract with `route(...)` and include the feature’s group in `app/server/routes.py`.
+
+```python
+from app.features.bookmarks.routes import routes as bookmark_routes
+
+api_routes = route_group(todo_routes, bookmark_routes)
+```
+
+Keep `api_routes` inside the outer `routes` group. If the operation is listed, check its prefix and path parameters. A declared `404` with source `app` came from application code. Check ownership before changing the route.
+
+## RouteBindingError at startup
+
+For `must accept a 'request' argument`, compare the [contract inputs](/contracts#choose-the-input) with the async function. A contract with `request=CreateTodo` and `response=Todo` needs a matching signature.
+
+```python
+async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
+    return await context.todos.create(title=request.title)
+```
+
+Use `params` for path values and `query` for query values. Run `uv run tenchi routes` again to check the binding.
+
+## The context factory expects lifespan state
+
+If startup says `no lifespan= was provided`, check the arguments of `create_context`. The starter takes a database path, so pass `lifespan=create_lifespan(database_path)` to [create_app](/reference#tenchi-server-create_app). Without a lifespan, supply a zero-argument factory.
+
+## A request returns 422
+
+Use [open_http](/testing#check-invalid-input) to see the server response. The typed client can reject invalid input before sending a request. Compare the JSON, parameter names and required headers with the operation in `/docs`.
+
+For example, `{"title": ""}` fails the starter’s minimum length. Retry with `{"title": "Buy milk"}`. A `415` instead means you should check `Content-Type` against the contract’s request media type.
+
+## An expected 401 or 404 becomes 500
+
+Check for `x-tenchi-error-source: framework`. If the hook or use case raised `AppError`, declare that error on the contract or its group. For example, a bearer hook that raises `AppError(unauthorized)` needs `errors=(unauthorized,)` on the protected group.
+
+Pass group errors to [Client](/reference#tenchi-client-client) too. If the declaration is correct, inspect server logs and the returned body and headers against the [response contract](/responses). Keep private diagnostics out of the response.
+
+## Doctor flags an unguarded use case
+
+`TENCHI_DOCTOR_AUTHORIZATION_INCONSISTENT` appears when some use cases check identity and others don’t. Add a guard such as `require_user(context.user)` to protected functions.
+
+For a deliberately public endpoint, set `public=True` on the contract and put `# doctor: public` in the use case module. The [authentication hook](/authentication) reads the flag. Only the static check reads the comment.
+
+## Generated tests fail immediately
+
+`TENCHI_DOCTOR_GENERATED_INCOMPLETE` marks unfinished work from `--from-contract`. Implement the use case and replace the failing test with assertions about its behavior. Remove both `# tenchi: incomplete` comments. If you saved a [change plan](/change-plans), keep the test name and direct call.
+
+## The policy step fails
+
+If you added `app/server/jobs.py`, add `jobs = true` under `[verify]` in `tenchi.toml`. Use `tools` or `evaluations` for those groups. Check the [policy example](/cli#example-policy-with-all-stages), then rerun `uv run tenchi check`.
+
+## The OpenAPI snapshot is stale
+
+Run `uv run tenchi openapi --diff openapi.json` before writing anything. Revert unintended changes. For an accepted change, run `uv run tenchi openapi --write openapi.json` and repeat `uv run tenchi check`.
+
+If the diff is empty but the snapshot check fails, compare the generated document with the file. [Compatibility and exact snapshot matching](/openapi) answer different questions.
+
+## Check passes but verify fails
+
+Inspect `uv run tenchi verify --base-ref origin/main --json` with the ref from before your edits. Confirm `baseline.commit` is the intended commit. Read `errors`, `policy.requirements` and the failing stage.
+
+If `openapi.status` is `incompatible`, find the affected operation in `openapi.changes`. Restore compatibility or plan a migration. For `review required`, inspect the unclassified change. Rewriting today’s snapshot leaves the historical result unchanged. See the [title limit example](/agents#check-and-verify).
