@@ -42,6 +42,9 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route as StarletteRoute
 
 from . import errors as tenchi_errors
+from ._http_parameters import (
+    render_response_header_value as _render_response_header_value,
+)
 from ._media_types import (
     MediaTypeError,
     is_json_media_type,
@@ -65,10 +68,7 @@ from ._server_responses import (
     validated_payload,
     validated_response_headers,
 )
-from .contracts import (
-    Contract,
-    _render_response_header_value,  # pyright: ignore[reportPrivateUsage]
-)
+from .contracts import Contract
 from .errors import (
     ERROR_SOURCE_HEADER,
     REQUEST_ID_HEADER,

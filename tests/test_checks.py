@@ -129,6 +129,7 @@ def test_check_omits_snapshot_steps_for_unconfigured_boundaries(
 
     assert result.ok is True
     assert [step.name for step in result.steps] == [
+        "policy",
         "ruff format",
         "ruff",
         "pyright",
@@ -136,7 +137,8 @@ def test_check_omits_snapshot_steps_for_unconfigured_boundaries(
         "doctor",
         "openapi",
     ]
-    assert len(calls) == 6
+    assert len(calls) == 7
+    assert calls[0][:4] == [sys.executable, "-P", "-m", "tenchi._check_policy"]
 
 
 def test_check_pytest_keeps_project_configuration(
@@ -198,6 +200,7 @@ def test_check_keeps_a_snapshot_step_when_either_side_exists(
     result = _run(tmp_path)
 
     assert [item.name for item in result.steps] == [
+        "policy",
         "ruff format",
         "ruff",
         "pyright",
@@ -247,9 +250,10 @@ def test_check_runs_every_step_and_bounds_failure_output(
         timeout_seconds=10,
     )
 
-    assert len(calls) == 9
+    assert len(calls) == 10
     assert result.ok is False
     assert [step.status for step in result.steps] == [
+        "passed",
         "failed",
         "passed",
         "passed",
@@ -260,10 +264,10 @@ def test_check_runs_every_step_and_bounds_failure_output(
         "passed",
         "passed",
     ]
-    failed = result.steps[0]
+    failed = next(step for step in result.steps if step.name == "ruff format")
     assert failed.stdout_truncated is True
     assert len(failed.stdout.encode()) <= 65_536
-    assert all(step.stdout == "" for step in result.steps[1:])
+    assert all(step.stdout == "" for step in result.steps if step is not failed)
 
 
 def test_check_reports_a_missing_app_without_starting_commands(tmp_path: Path) -> None:
@@ -333,7 +337,7 @@ def test_check_bounds_timeout_output_after_adding_the_timeout_message(
         timeout_seconds=0.001,
     )
 
-    assert len(result.steps) == 9
+    assert len(result.steps) == 10
     assert all(step.exit_code == 124 for step in result.steps)
     assert all(len(step.stdout.encode()) <= 65_536 for step in result.steps)
     assert all(len(step.stderr.encode()) <= 65_536 for step in result.steps)

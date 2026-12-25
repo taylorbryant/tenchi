@@ -71,7 +71,8 @@ conversation history. Apply these defaults to implementation and review:
   keep this file's product summary aligned with it when the direction changes.
 - `src/tenchi/` is the framework package. One module per responsibility:
   - `contracts.py` — contract declarations (pure data; validation happens
-    in consumers via `TypeAdapter`).
+    in consumers via `TypeAdapter`). `_http_parameters.py` owns shared parameter
+    schema inspection and header rendering for routes, OpenAPI, and HTTP I/O.
   - `pagination.py` — `Page[Item]`, `PageQuery`, and `page()`.
   - `health.py` — `health_route()` and the `UNHEALTHY` error definition.
   - `idempotency.py` — canonical input fingerprints, durable store transitions,
@@ -90,8 +91,8 @@ conversation history. Apply these defaults to implementation and review:
   - `execution.py` — `execute`/`open_context`: run use cases with the
     server's boundary guarantees from any entrypoint (workers, scripts).
   - `client.py` — the contract-driven typed httpx client and payload-safe
-    outbound outcomes. `_client_validation.py` handles adapter preflight and
-    parameter round trips. `_request_numbers.py` checks finite input on both
+    outbound outcomes. `_client_requests.py` builds path, query, body, and headers.
+    `_client_validation.py` handles adapter preflight and parameter round trips. `_request_numbers.py` checks finite input on both
     client and server.
   - `opentelemetry.py` — the optional payload-safe OpenTelemetry observer
     bundle; applications own SDK providers, exporters, and shutdown.
@@ -103,6 +104,8 @@ conversation history. Apply these defaults to implementation and review:
     use-case bindings, lifecycle-aware execution, and deterministic manifests.
   - `evaluations.py` — provider-neutral typed evaluation cases, metrics,
     lifecycle-aware execution, timeouts, budgets, and redacted outcomes.
+    `_evaluation_bindings.py` validates callable signatures and case schemas
+    and isolates case inputs.
   - `mcp.py` — the optional authenticated application MCP adapter over a
     registered tool group; applications own identity, visibility, and approval.
   - `openapi.py` — OpenAPI 3.1 generation (`openapi_schema` is a pure
@@ -114,8 +117,9 @@ conversation history. Apply these defaults to implementation and review:
     Tenchi-generated OpenAPI documents, job-message manifests, application-tool
     manifests, and evaluation-policy manifests.
   - `_schema_compatibility.py` — directional JSON Schema comparison and shared
-    JSON helpers. `_compatibility_http.py` inspects OpenAPI operations and
-    `_manifest_validation.py` checks job, tool, and evaluation manifest shape.
+    JSON helpers. `_compatibility_http.py` inspects OpenAPI operations.
+    `_manifest_validation.py` checks job, tool, and evaluation manifest shape
+    before `_compatibility_manifests.py` compares their named entries.
   - `snapshots.py` — canonical OpenAPI, job-message, application-tool, and
     evaluation-policy snapshot rendering and readable drift diagnostics used
     by the CLI.
@@ -144,6 +148,8 @@ conversation history. Apply these defaults to implementation and review:
     contract-driven generation.
   - `_agent_protocol.py` — the authoritative result-name adapters used for
     CLI validation and canonical agent-facing JSON Schema generation.
+  - `_check_policy.py` — isolated local policy validation. `_verification_policy.py`
+    shares policy parsing and composition checks with historical verification.
   - `_verify_operations.py` — the unified check, architecture, and historical
     compatibility receipt shared by the CLI and coding-agent MCP server.
   - `_source_identity.py` + `_git.py` — exact Git-visible worktree identity and
@@ -393,6 +399,12 @@ API shape:
   tool results and set MCP's standard `isError` flag.
 
 ## CLI expectations
+
+The `policy` step of CLI and MCP `check` validates the current `tenchi.toml`
+and requires a `[verify]` entry for each composed job, tool, and evaluation
+group, including target overrides. It uses the same rules as `verify` without
+Git. An explicit `false` leaves local snapshot checks active. A missing file
+uses built-in defaults. Only `verify` compares historical requirements.
 
 Every check step launches its installed module with Python's `-P` option and
 clears inherited `PYTHONPATH`. Every pytest subprocess also clears inherited

@@ -407,9 +407,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     check_parser = subparsers.add_parser(
         "check",
-        help=(
-            "Run formatting, lint, types, tests, doctor, and boundary snapshot checks"
-        ),
+        help=("Check policy, formatting, lint, types, tests, doctor, and snapshots"),
     )
     check_parser.add_argument(
         "--routes",

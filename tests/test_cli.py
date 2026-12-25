@@ -1239,8 +1239,9 @@ def test_generated_app_checks_pass(
     report = json.loads(result.stdout)
     assert report["schema_version"] == 13
     assert report["ok"] is True
-    assert report["counts"] == {"passed": 6, "failed": 0, "total": 6}
+    assert report["counts"] == {"passed": 7, "failed": 0, "total": 7}
     assert [step["name"] for step in report["steps"]] == [
+        "policy",
         "ruff format",
         "ruff",
         "pyright",
@@ -1260,7 +1261,7 @@ def test_full_generated_app_checks_every_snapshot(
 
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
-    assert report["counts"] == {"passed": 9, "failed": 0, "total": 9}
+    assert report["counts"] == {"passed": 10, "failed": 0, "total": 10}
     assert [step["name"] for step in report["steps"]][-3:] == [
         "evaluations",
         "jobs",
@@ -1377,6 +1378,11 @@ def test_adopting_a_capability_is_one_change_that_declares_its_stage(
     assert "app/server/tools.py composes tools" in messages["tools"]
     assert "set tools = true" in messages["tools"]
     assert "app/server/jobs.py composes jobs" in messages["jobs"]
+    assert receipt["check"]["ok"] is False
+    assert receipt["check"]["steps"][0]["stderr"].splitlines() == [
+        messages["jobs"],
+        messages["tools"],
+    ]
 
     # Declaring the stages in the same change is enough: the modules did not
     # exist at the baseline, so the missing snapshots are first adoptions.
@@ -1641,7 +1647,10 @@ def test_verify_runs_strict_defaults_when_the_current_policy_is_invalid(
     assert result.returncode == 1, result.stdout + result.stderr
     receipt = json.loads(result.stdout)
     assert receipt["policy"] is None
-    assert receipt["check"]["ok"] is True
+    assert receipt["check"]["ok"] is False
+    assert receipt["check"]["counts"] == {"passed": 9, "failed": 1, "total": 10}
+    assert receipt["check"]["steps"][0]["name"] == "policy"
+    assert "must be a boolean" in receipt["check"]["steps"][0]["stderr"]
     assert receipt["architecture"]["ok"] is True
     assert receipt["openapi"]["compatible"] is True
     assert receipt["jobs"]["compatible"] is True

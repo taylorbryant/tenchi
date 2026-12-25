@@ -243,6 +243,18 @@ def _check_commands(
         openapi.extend(("--security", security_json))
     openapi.extend(("--check", snapshot))
     return (
+        _CheckCommand(
+            "policy",
+            (
+                "python",
+                "-P",
+                "-m",
+                "tenchi._check_policy",
+                f"--jobs={jobs}",
+                f"--tools={tools}",
+                f"--evaluations={evaluations}",
+            ),
+        ),
         _CheckCommand("ruff format", ("ruff", "format", "--check", ".")),
         _CheckCommand("ruff", ("ruff", "check", ".")),
         _CheckCommand("pyright", ("pyright",)),
@@ -463,6 +475,8 @@ def _stop_process(process: subprocess.Popen[bytes]) -> None:
 
 
 def _execution_command(command: tuple[str, ...]) -> list[str]:
+    if command[:3] == ("python", "-P", "-m"):
+        return [sys.executable, *command[1:]]
     module = "tenchi.cli" if command[0] == "tenchi" else command[0]
     return [sys.executable, "-P", "-m", module, *command[1:]]
 

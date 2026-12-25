@@ -11,6 +11,9 @@ import pytest
 from tenchi._openapi_operations import OperationError
 from tenchi._verification_policy import (
     VERIFICATION_EVIDENCE_STAGES,
+    current_verification_policy,
+    optional_stage_targets,
+    undeclared_composed_stages,
     verification_policy_comparison,
 )
 
@@ -161,3 +164,41 @@ def test_invalid_policy_fails_closed(
 
     with pytest.raises(OperationError, match=re.escape(message)):
         verification_policy_comparison(tmp_path, ref="HEAD")
+
+
+def test_local_policy_handles_packages_overrides_and_deliberate_skips(
+    tmp_path: Path,
+) -> None:
+    targets = optional_stage_targets(
+        jobs="app.server.jobs:jobs",
+        tools="custom.tools:group",
+        evaluations="app.server.evaluations:runner",
+    )
+    package = tmp_path / "app/server/evaluations"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("raise AssertionError('do not import')\n")
+    (tmp_path / "jobs.json").write_text("{}")
+    path, default = current_verification_policy(tmp_path, targets)
+    assert default.source == "default"
+    assert undeclared_composed_stages(tmp_path, default, targets) == ()
+    path.write_text("schema_version = 1\n[verify]\n")
+    _, current = current_verification_policy(tmp_path, targets)
+    issues = dict(undeclared_composed_stages(tmp_path, current, targets))
+    assert set(issues) == {"tools", "evaluations"}
+    assert "custom.tools:group composes tools" in issues["tools"]
+    assert "app/server/evaluations/__init__.py" in issues["evaluations"]
+    assert "set evaluations = true under [verify]" in issues["evaluations"]
+    path.write_text(path.read_text() + "evaluations = true\ntools = false\n")
+    _, declared = current_verification_policy(tmp_path, targets)
+    assert undeclared_composed_stages(tmp_path, declared, targets) == ()
+
+
+def test_local_policy_rejects_an_external_file(tmp_path: Path) -> None:
+    root = tmp_path / "sample"
+    root.mkdir()
+    outside = tmp_path / "other.toml"
+    outside.write_text("private-key = true\n")
+    (root / "tenchi.toml").symlink_to(outside)
+    with pytest.raises(OperationError, match="must stay inside") as failure:
+        current_verification_policy(root, None)
+    assert "private-key" not in str(failure.value)

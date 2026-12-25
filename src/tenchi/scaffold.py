@@ -111,7 +111,9 @@ The pytest step clears inherited `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and
 `PYTHONPATH`; configure selection, plugins, and import paths in the project.
 
 `tenchi.toml` is the repository-owned definition of required verification
-evidence. `verify` compares it with the selected Git baseline and enforces the
+evidence. The `policy` step of `tenchi check` validates this file locally
+and reports missing `[verify]` entries for jobs, tools, and evaluations.
+`verify` compares it with the selected Git baseline and enforces the
 stronger current-or-historical requirement, so weakening a gate cannot skip
 that gate in the same change.
 
@@ -179,7 +181,9 @@ Framework agent workflow: https://tenchi.io/agents
    `app/server/webhooks.py`, and `app/server/mcp.py` when the application has
    added those capabilities.
 4. Run `uv run tenchi check` after a coherent change and treat every failed
-   step as unfinished work.
+   step as unfinished work. If `policy` reports a missing stage, declare it
+   under `[verify]` in `tenchi.toml` and run `check` again. Do not disable a
+   requirement just to pass the check.
 5. Finish with `uv run tenchi verify --base-ref <ref> --json`, adding
    `--change-plan <path>` when one was created, and using the pull request base,
    previous push, or previous release as `<ref>`. With a change plan, use its

@@ -9,6 +9,10 @@ versions may change the public API.
 
 ### Added
 
+- CLI and coding-agent MCP `check` now start with a local `policy` step.
+  It reports invalid `tenchi.toml` files and missing `[verify]` entries for
+  composed jobs, tools, and evaluations. All later checks still run. Historical
+  comparisons remain part of `verify`.
 - `tenchi new my_app --with jobs --with tools` selects one or both application
   capabilities, including their verification stages. Each feature still opts
   in independently.
@@ -25,7 +29,9 @@ versions may change the public API.
   Snapshot drift messages explain how to review compatibility before writing.
 - Extracted planned-test inspection from verification, separated starter JSON
   templates from application code, and shared the job and tool group loader.
-  Public Python APIs and result shapes are unchanged.
+- Separated HTTP parameter validation, client request encoding, evaluation
+  binding checks, and manifest comparisons into private modules. Public Python
+  APIs and result schemas are unchanged.
 
 ### Fixed
 

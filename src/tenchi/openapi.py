@@ -24,15 +24,17 @@ from jsonschema.protocols import Validator
 from pydantic import TypeAdapter
 
 from . import errors as tenchi_errors
+from ._http_parameters import IDEMPOTENCY_KEY_HEADER as _IDEMPOTENCY_KEY_HEADER
+from ._http_parameters import request_parameter_fields as _request_parameter_fields
+from ._http_parameters import resolve_object_schema as _object_schema
+from ._http_parameters import response_header_fields as _response_header_fields
+from ._http_parameters import (
+    validate_idempotency_key_header as _validate_idempotency_key_header,
+)
 from ._openapi_schemas import OpenApiSchemas, collect_schemas
 from ._response_validation import validate_response_aliases
 from .contracts import (
-    _IDEMPOTENCY_KEY_HEADER,  # pyright: ignore[reportPrivateUsage]
     Contract,
-    _object_schema,  # pyright: ignore[reportPrivateUsage]
-    _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
-    _response_header_fields,  # pyright: ignore[reportPrivateUsage]
-    _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
     contract,
 )
 from .errors import ERROR_SOURCE_HEADER as _ERROR_SOURCE_HEADER

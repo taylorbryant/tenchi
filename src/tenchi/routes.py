@@ -25,16 +25,18 @@ from typing import Any, cast, overload
 
 from pydantic import TypeAdapter
 
+from ._http_parameters import PATH_PARAMETER as _PATH_PARAMETER
+from ._http_parameters import request_parameter_fields as _request_parameter_fields
+from ._http_parameters import resolve_object_schema as _object_schema
+from ._http_parameters import schema_has_uuid_format as _schema_has_uuid_format
+from ._http_parameters import schema_json_types as _schema_json_types
+from ._http_parameters import (
+    validate_idempotency_key_header as _validate_idempotency_key_header,
+)
 from .contracts import (
-    _PATH_PARAMETER,  # pyright: ignore[reportPrivateUsage]
     Contract,
     ResponseHeadersT,
     ResponseT,
-    _object_schema,  # pyright: ignore[reportPrivateUsage]
-    _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
-    _schema_has_uuid_format,  # pyright: ignore[reportPrivateUsage]
-    _schema_json_types,  # pyright: ignore[reportPrivateUsage]
-    _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
 )
 from .errors import (
     ConfigurationError,

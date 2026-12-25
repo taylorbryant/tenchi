@@ -73,9 +73,10 @@ follows this request through the generated code and makes one behavior change.
    `tenchi make ... --dry-run` before creating them.
 3. Implement behavior in plain Python, wire dependencies explicitly, and
    write tests for the requirement.
-4. Run `uv run tenchi check` for formatting, lint, types, tests, architecture,
-   and snapshot drift. Review compatibility changes before accepting new
-   snapshots.
+4. Run `uv run tenchi check` for policy, formatting, lint, types, tests,
+   architecture, and snapshot drift. In 0.21, the `policy` step catches
+   missing `[verify]` entries for jobs, tools, and evaluations even before
+   your first Git commit. Review compatibility before accepting new snapshots.
 5. Run `uv run tenchi verify --base-ref <historical-ref>` against the commit
    before the change, then review its receipt alongside the code and tests.
 

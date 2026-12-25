@@ -215,7 +215,8 @@ token or cost budgets. It never includes case inputs and creating it never
 invokes an evaluator. `tenchi check` performs the exact snapshot check once
 `app/server/evaluations.py` exists; declare `evaluations = true` under
 `[verify]` in `tenchi.toml` in the same change so `tenchi verify` enforces the
-historical comparison.
+historical comparison. Starting in 0.21, `check` also reports a missing
+evaluations entry in that file.
 
 Review policy changes before replacing the snapshot:
 

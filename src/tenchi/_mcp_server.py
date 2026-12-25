@@ -800,7 +800,8 @@ def build_mcp_server(options: McpServerOptions) -> MCPServer[dict[str, Any]]:
     @server.tool(
         name="check",
         description=(
-            "Run Ruff format, Ruff lint, Pyright, pytest, doctor, and the OpenAPI, "
+            "Validate the local verification policy, then run Ruff format, "
+            "Ruff lint, Pyright, pytest, doctor, and the OpenAPI, "
             "job-message, application-tool, and evaluation-policy snapshot checks. "
             "Project-owned commands run "
             "with their normal side effects; output is bounded and cancellation "
@@ -938,7 +939,8 @@ def _fallback_agent_instructions() -> str:
    follow its composition, snapshot, and verification-policy instructions.
 3. Keep contracts at the boundary, behavior in async use cases, infrastructure
    behind protocols, and wiring explicit in the server composition root.
-4. Run `check` after a coherent change.
+4. Run `check` after a coherent change. Fix missing `[verify]` entries for
+   composed jobs, tools, and evaluations in `tenchi.toml`.
 5. Run `preflight` only against the intended deployment environment.
 6. Use `evaluation_list` before any separately authorized evaluation run.
 7. Run `openapi_diff` before accepting a changed OpenAPI snapshot.

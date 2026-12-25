@@ -10,16 +10,18 @@ from typing import Any, cast
 import httpx
 from pydantic import TypeAdapter
 
+from ._http_parameters import (
+    query_parameter_is_sequence as _query_parameter_is_sequence,
+)
+from ._http_parameters import request_parameter_fields as _request_parameter_fields
+from ._http_parameters import resolve_object_schema as _object_schema
+from ._http_parameters import response_header_fields as _response_header_fields
+from ._http_parameters import (
+    validate_idempotency_key_header as _validate_idempotency_key_header,
+)
 from ._response_validation import validate_response_aliases
 from ._values import same_python_value
-from .contracts import (
-    Contract,
-    _object_schema,  # pyright: ignore[reportPrivateUsage]
-    _query_parameter_is_sequence,  # pyright: ignore[reportPrivateUsage]
-    _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
-    _response_header_fields,  # pyright: ignore[reportPrivateUsage]
-    _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
-)
+from .contracts import Contract
 from .errors import ConfigurationError
 from .responses import ResponseDef
 

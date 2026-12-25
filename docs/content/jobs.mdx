@@ -204,7 +204,8 @@ never contains queued payloads or handler results. Commit `jobs.json`, then
 check exact drift locally and in CI (`tenchi check` runs this step once
 `app/server/jobs.py` exists, and `jobs = true` under `[verify]` in
 `tenchi.toml`, declared in the same change, makes `tenchi verify` enforce the
-historical comparison):
+historical comparison). Starting in 0.21, `check` also flags a missing jobs
+entry in that file.
 
 ```shell
 uv run tenchi jobs --check jobs.json
