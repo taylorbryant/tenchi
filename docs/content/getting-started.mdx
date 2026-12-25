@@ -128,7 +128,8 @@ uv run tenchi check
 ```
 
 `tenchi check` runs the generated project's formatting, linting, type,
-test, architecture, and boundary checks. The command reports every failed
+test, architecture, and boundary checks. Starting in 0.21, it also checks
+your local `tenchi.toml`. The command reports every failed
 step so one run gives you the complete repair list.
 
 Your first change touched one plain function and one focused test. The contract,

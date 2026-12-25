@@ -76,11 +76,6 @@ from ._source_identity import (
     VerificationSourcePayload,
     source_identity,
 )
-from ._targets import (
-    DEFAULT_EVALUATIONS_TARGET,
-    DEFAULT_JOBS_TARGET,
-    DEFAULT_TOOLS_TARGET,
-)
 from ._tool_operations import (
     ToolDiffPayload,
     ToolDiffResult,
@@ -88,7 +83,6 @@ from ._tool_operations import (
 )
 from ._verification_policy import (
     VERIFICATION_EVIDENCE_STAGES,
-    OptionalStageTargets,
     VerificationEvidenceStage,
     VerificationPolicyChange,
     VerificationPolicyChangeSeverity,
@@ -96,6 +90,7 @@ from ._verification_policy import (
     VerificationPolicySource,
     VerificationRequirement,
     default_verification_policy,
+    optional_stage_targets,
     unconfigured_stages,
     undeclared_composed_stages,
     verification_policy_comparison,
@@ -540,11 +535,9 @@ def verification_result(
                 )
             )
 
-    optional_targets: OptionalStageTargets = {
-        "jobs": (jobs, DEFAULT_JOBS_TARGET),
-        "tools": (tools, DEFAULT_TOOLS_TARGET),
-        "evaluations": (evaluations, DEFAULT_EVALUATIONS_TARGET),
-    }
+    optional_targets = optional_stage_targets(
+        jobs=jobs, tools=tools, evaluations=evaluations
+    )
 
     _raise_if_cancelled(cancelled)
     # Optional boundaries whose module did not exist at the baseline are first
@@ -571,7 +564,7 @@ def verification_result(
     if policy_comparison is not None:
         for stage, message in undeclared_composed_stages(
             resolved_root,
-            policy_comparison,
+            policy_comparison.current,
             optional_targets,
         ):
             errors.append(VerificationErrorResult(stage, message))

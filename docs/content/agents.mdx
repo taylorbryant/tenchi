@@ -203,6 +203,10 @@ a substitute for reading the definitions that will change.
 uv run tenchi check --json
 ```
 
+In 0.21 (in development), the `policy` step reports an invalid `tenchi.toml`
+or missing `[verify]` entries for jobs, tools, or evaluations. Declare each
+adopted capability in the same change. This step works without a Git baseline.
+
 Check runs every step even after one fails, so you receive a complete repair
 list in one pass. Each step reports its command, exit code, duration, bounded
 standard output and error output, and whether either stream was truncated.

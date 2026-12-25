@@ -10,7 +10,13 @@ from typing import Literal, cast
 
 from ._composition import optional_targets_absent_at_ref
 from ._openapi_operations import OperationError, project_path, read_git_snapshot
-from ._targets import optional_target_absent, present_module_path
+from ._targets import (
+    DEFAULT_EVALUATIONS_TARGET,
+    DEFAULT_JOBS_TARGET,
+    DEFAULT_TOOLS_TARGET,
+    optional_target_absent,
+    present_module_path,
+)
 
 VERIFICATION_POLICY_PATH = "tenchi.toml"
 VERIFICATION_POLICY_SCHEMA_VERSION = 1
@@ -98,6 +104,27 @@ class VerificationPolicyComparison:
         )
 
 
+def optional_stage_targets(
+    *, jobs: str, tools: str, evaluations: str
+) -> OptionalStageTargets:
+    """Pair configured targets with the only targets that may be absent."""
+    return {
+        "jobs": (jobs, DEFAULT_JOBS_TARGET),
+        "tools": (tools, DEFAULT_TOOLS_TARGET),
+        "evaluations": (evaluations, DEFAULT_EVALUATIONS_TARGET),
+    }
+
+
+def current_verification_policy(
+    root: Path, optional_targets: OptionalStageTargets | None
+) -> tuple[Path, VerificationPolicy]:
+    """Resolve and parse the working-tree policy without Git or app imports."""
+    path = project_path(root, VERIFICATION_POLICY_PATH, label="verification policy")
+    return path, _read_current_policy(
+        path, unconfigured=unconfigured_stages(root, optional_targets)
+    )
+
+
 def verification_policy_comparison(
     root: Path,
     *,
@@ -112,11 +139,7 @@ def verification_policy_comparison(
     for the current policy and at *ref* for the historical one.
     """
     resolved_root = root.resolve()
-    path = project_path(resolved_root, VERIFICATION_POLICY_PATH)
-    current = _read_current_policy(
-        path,
-        unconfigured=unconfigured_stages(resolved_root, optional_targets),
-    )
+    path, current = current_verification_policy(resolved_root, optional_targets)
     snapshot = read_git_snapshot(
         resolved_root,
         ref=ref,
@@ -175,7 +198,7 @@ def unconfigured_stages(
 
 def undeclared_composed_stages(
     root: Path,
-    comparison: VerificationPolicyComparison,
+    policy: VerificationPolicy,
     optional_targets: OptionalStageTargets | None,
 ) -> tuple[tuple[VerificationEvidenceStage, str], ...]:
     """Return the stages a repository policy omits although their module exists.
@@ -185,11 +208,11 @@ def undeclared_composed_stages(
     skip its historical comparison, so verification reports each one with the
     fix. An explicit ``false`` remains a deliberate skip.
     """
-    if optional_targets is None or comparison.current.source != "repository":
+    if optional_targets is None or policy.source != "repository":
         return ()
     findings: list[tuple[VerificationEvidenceStage, str]] = []
     for stage, (target, default) in optional_targets.items():
-        if comparison.current.requirement(stage) != "not_configured":
+        if policy.requirement(stage) != "not_configured":
             continue
         if optional_target_absent(root, target, default):
             continue
@@ -349,7 +372,9 @@ __all__ = [
     "VerificationPolicyComparison",
     "VerificationPolicySource",
     "VerificationRequirement",
+    "current_verification_policy",
     "default_verification_policy",
+    "optional_stage_targets",
     "unconfigured_stages",
     "undeclared_composed_stages",
     "verification_policy_comparison",

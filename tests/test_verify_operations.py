@@ -1139,30 +1139,16 @@ def test_undeclared_composed_stages_name_the_module_and_the_fix(
             for stage, _ in strict.requirements
         ),
     )
-    comparison = VerificationPolicyComparison(
-        path="tenchi.toml",
-        baseline=f"{'a' * 40}:tenchi.toml",
-        current=omitted,
-        historical=omitted,
-        changes=(),
-    )
     targets: OptionalStageTargets = {
         "jobs": ("app.server.jobs:jobs", "app.server.jobs:jobs"),
         "tools": ("app.server.tools:tools", "app.server.tools:tools"),
     }
 
-    findings = undeclared_composed_stages(tmp_path, comparison, targets)
+    findings = undeclared_composed_stages(tmp_path, omitted, targets)
 
     # jobs has no module, so its omission is honest; tools is composed.
     assert [stage for stage, _ in findings] == ["tools"]
     assert "app/server/tools.py composes tools" in findings[0][1]
     assert "set tools = true" in findings[0][1]
-    assert undeclared_composed_stages(tmp_path, comparison, None) == ()
-    built_in = VerificationPolicyComparison(
-        path="tenchi.toml",
-        baseline=comparison.baseline,
-        current=strict,
-        historical=strict,
-        changes=(),
-    )
-    assert undeclared_composed_stages(tmp_path, built_in, targets) == ()
+    assert undeclared_composed_stages(tmp_path, omitted, None) == ()
+    assert undeclared_composed_stages(tmp_path, strict, targets) == ()

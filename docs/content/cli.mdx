@@ -307,6 +307,15 @@ uv run tenchi check
 uv run tenchi check --json
 ```
 
+In Tenchi 0.21 (in development), the first step, `policy`, validates the
+working copy of `tenchi.toml` without Git. Jobs, tools, and evaluations need
+an explicit `[verify]` entry when their server module or package exists or
+when you override their target. For example, after adding jobs to an existing
+app, set `jobs = true` under `[verify]`. The diagnostic names the module and
+the missing setting. An explicit `false` requests a historical skip and leaves
+the local snapshot check active. With no policy file, built-in defaults apply.
+Only `verify` compares against historical requirements.
+
 Check runs Ruff format, Ruff lint, Pyright, pytest, doctor, and the exact
 OpenAPI, job-message, application-tool, and evaluation-policy snapshot checks.
 A job, tool, or evaluation snapshot step is omitted only when neither its

@@ -144,6 +144,8 @@ conversation history. Apply these defaults to implementation and review:
     contract-driven generation.
   - `_agent_protocol.py` — the authoritative result-name adapters used for
     CLI validation and canonical agent-facing JSON Schema generation.
+  - `_check_policy.py` — isolated local policy validation. `_verification_policy.py`
+    shares policy parsing and composition checks with historical verification.
   - `_verify_operations.py` — the unified check, architecture, and historical
     compatibility receipt shared by the CLI and coding-agent MCP server.
   - `_source_identity.py` + `_git.py` — exact Git-visible worktree identity and
@@ -393,6 +395,12 @@ API shape:
   tool results and set MCP's standard `isError` flag.
 
 ## CLI expectations
+
+The `policy` step of CLI and MCP `check` validates the current `tenchi.toml`
+and requires a `[verify]` entry for each composed job, tool, and evaluation
+group, including target overrides. It uses the same rules as `verify` without
+Git. An explicit `false` leaves local snapshot checks active. A missing file
+uses built-in defaults. Only `verify` compares historical requirements.
 
 Every check step launches its installed module with Python's `-P` option and
 clears inherited `PYTHONPATH`. Every pytest subprocess also clears inherited

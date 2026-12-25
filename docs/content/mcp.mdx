@@ -76,7 +76,7 @@ each call, so a server that stays open sees edits made during the agent session.
 | `tools_diff` | A compatibility report against `tools.json`, another project snapshot, or that snapshot at a Git ref |
 | `evaluation_diff` | A compatibility report, without case inputs, against `evaluations.json`, another project snapshot, or that snapshot at a Git ref; missing Git snapshots fail unless first adoption is explicit, and evaluators never run |
 | `verify` | One [receipt](/change-plans#verification-terms): source digest, optional change-plan result, `tenchi.toml` requirements, checks, architecture, and all four compatibility reports against a required Git ref |
-| `check` | Ruff format, Ruff lint, Pyright, pytest, doctor, and the OpenAPI, job, tool, and evaluation-policy snapshot checks |
+| `check` | Local `tenchi.toml` validation (0.21, in development), Ruff format, Ruff lint, Pyright, pytest, doctor, and the OpenAPI, job, tool, and evaluation-policy snapshot checks |
 
 `task_run` is absent by default. Start the server with
 `--allow-task-runs` to expose it:

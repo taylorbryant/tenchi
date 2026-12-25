@@ -504,6 +504,34 @@ tools = tool_group(todo_tools)
     assert f"{name.removesuffix('s')} manifest baseline" in verified.stdout
 
 
+async def test_check_reports_missing_policy_before_git_for_cli_and_mcp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_files(tmp_path, app_files("sample"))
+    monkeypatch.chdir(tmp_path)
+    assert make_capability_result(tmp_path, name="jobs", dry_run=False).ok
+    before = (tmp_path / "tenchi.toml").read_bytes()
+    assert main(["check", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert not report["ok"]
+    assert report["counts"] == {"total": 8, "passed": 7, "failed": 1}
+    failed = report["steps"][0]
+    assert failed["name"] == "policy"
+    assert "app/server/jobs.py" in failed["stderr"]
+    assert "set jobs = true under [verify]" in failed["stderr"]
+    assert report["steps"][-1]["name"] == "jobs"
+    assert report["steps"][-1]["status"] == "passed"
+    server = build_mcp_server(McpServerOptions(tmp_path))
+    async with Client(server) as session:
+        result = await session.call_tool("check", {})
+    assert not result.is_error and result.structured_content is not None
+    assert not result.structured_content["ok"]
+    assert result.structured_content["steps"][0]["stderr"] == failed["stderr"]
+    assert (tmp_path / "tenchi.toml").read_bytes() == before
+
+
 @pytest.mark.parametrize("args", [["--full", "--with", "jobs"], ["--with", "tasks"]])
 def test_invalid_starter_selection_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]

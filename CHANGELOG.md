@@ -9,6 +9,10 @@ versions may change the public API.
 
 ### Added
 
+- CLI and coding-agent MCP `check` now start with a local `policy` step.
+  It reports invalid `tenchi.toml` files and missing `[verify]` entries for
+  composed jobs, tools, and evaluations. All later checks still run. Historical
+  comparisons remain part of `verify`.
 - `tenchi new my_app --with jobs --with tools` selects one or both application
   capabilities, including their verification stages. Each feature still opts
   in independently.
