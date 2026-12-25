@@ -47,7 +47,7 @@ hello_route = route(hello, greet)
 
 Tenchi checks the signature when the route is bound. The same contract drives validation, [OpenAPI](https://tenchi.io/openapi) and the [Python client](https://tenchi.io/client).
 
-For a feature with storage, pass a repository through the context. Use a memory adapter in tests and a database adapter in the server. [Add an endpoint](https://tenchi.io/build-a-feature) and [secure it](https://tenchi.io/secure-todos) in the starter.
+For a feature with storage, pass a repository through the context. Use a memory adapter in tests and a database adapter in the server. [Add an endpoint](https://tenchi.io/build-a-feature) and [secure it](https://tenchi.io/secure-todos), or [build a private bookmarks API](https://tenchi.io/new-feature).
 
 ## Change a feature
 
@@ -69,7 +69,7 @@ uv run tenchi openapi --diff openapi.json
 uv run tenchi verify --base-ref origin/main
 ```
 
-`verify` reports configured checks, architecture and compatibility against that commit. Review the code and test assertions to decide whether the change meets the requirement.
+`verify` reports configured checks, architecture and compatibility against that commit. Review the code and test assertions to decide whether the change meets the requirement. [Troubleshoot a failing step](https://tenchi.io/troubleshooting).
 
 ## Add optional capabilities
 

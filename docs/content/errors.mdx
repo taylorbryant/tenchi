@@ -32,7 +32,20 @@ async def get_todo(
     return todo
 ```
 
-The caller receives status `404` and a JSON body containing `code`, `message` and the supplied `details`. Include only details the caller may see.
+The caller receives `404` with a body like this. Include only details the caller may see.
+
+```json
+{
+  "code": "TODO_NOT_FOUND",
+  "message": "Todo not found",
+  "details": {"todo_id": "todo_123"},
+  "request_id": "trace-42"
+}
+```
+
+## Trace a failure
+
+Tenchi accepts a valid `x-request-id` or generates one. The error body’s `request_id` matches the response header. Use it to find the request in logs. When [testing two failures](/testing#check-invalid-input), compare their status and error code. Each request can have a different ID.
 
 ## The honesty rule
 

@@ -1,0 +1,649 @@
+# Build a new feature
+
+Add private bookmarks to a fresh starter. Alice can save a URL and read it after a restart. Bob sees only his own bookmarks. The demo todos stay public.
+
+## Create the feature
+
+Use Python 3.12+ and [uv](https://docs.astral.sh/uv/). Start in an empty directory.
+
+```shell
+uvx tenchi new my_app
+cd my_app
+uv sync
+uv run tenchi make feature bookmarks --dry-run
+```
+
+Review the files under `app/features/bookmarks/` in the preview. Run the command again without `--dry-run` to create them.
+
+```shell
+uv run tenchi make feature bookmarks
+```
+
+Open each file name below and copy the full contents. Create missing files and keep everything else in the starter.
+
+## Define the API
+
+`POST /bookmarks` accepts an HTTP or HTTPS URL and returns the saved bookmark with `201`. `GET /bookmarks` returns a list. Reject extra input so a caller can’t choose an owner.
+
+<details id="app-features-bookmarks-schemas-py">
+<summary>app/features/bookmarks/schemas.py</summary>
+
+```python
+# app/features/bookmarks/schemas.py
+from pydantic import BaseModel, ConfigDict, HttpUrl
+
+
+class CreateBookmark(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: HttpUrl
+
+
+class Bookmark(BaseModel):
+    id: str
+    url: HttpUrl
+```
+
+</details>
+
+<details id="app-features-bookmarks-contracts-py">
+<summary>app/features/bookmarks/contracts.py</summary>
+
+```python
+# app/features/bookmarks/contracts.py
+from tenchi.contracts import contract
+
+from .schemas import Bookmark, CreateBookmark
+
+create_bookmark_contract = contract(
+    method="POST",
+    path="/bookmarks",
+    request=CreateBookmark,
+    response=Bookmark,
+    status=201,
+)
+
+list_bookmarks_contract = contract(
+    method="GET",
+    path="/bookmarks",
+    response=list[Bookmark],
+)
+```
+
+</details>
+
+## Pass the user and storage
+
+The server will supply the signed-in user. Every repository call takes an `OwnerScope` built from that user, including writes. The [port](/application) describes the two operations the feature needs.
+
+<details id="app-shared-errors-py">
+<summary>app/shared/errors.py</summary>
+
+```python
+# app/shared/errors.py
+from tenchi.errors import ErrorDef
+
+todo_not_found = ErrorDef(
+    code="TODO_NOT_FOUND",
+    status=404,
+    message="Todo not found",
+)
+
+unauthorized = ErrorDef(
+    code="UNAUTHORIZED", status=401, message="Authentication required"
+)
+```
+
+</details>
+
+<details id="app-shared-users-py">
+<summary>app/shared/users.py</summary>
+
+```python
+# app/shared/users.py
+from dataclasses import dataclass
+
+from tenchi.errors import AppError
+
+from .errors import unauthorized
+
+
+@dataclass(frozen=True, slots=True)
+class User:
+    id: str
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerScope:
+    user: User
+
+
+def require_user(user: User | None) -> User:
+    if user is None:
+        raise AppError(unauthorized)
+    return user
+```
+
+</details>
+
+<details id="app-features-bookmarks-ports-py">
+<summary>app/features/bookmarks/ports.py</summary>
+
+```python
+# app/features/bookmarks/ports.py
+from typing import Protocol
+
+from pydantic import HttpUrl
+
+from app.shared.users import OwnerScope
+
+from .schemas import Bookmark
+
+
+class BookmarkRepository(Protocol):
+    async def create(self, scope: OwnerScope, *, url: HttpUrl) -> Bookmark: ...
+
+    async def list(self, scope: OwnerScope) -> list[Bookmark]: ...
+```
+
+</details>
+
+<details id="app-server-context-py">
+<summary>app/server/context.py</summary>
+
+```python
+# app/server/context.py
+from dataclasses import dataclass
+
+from app.features.bookmarks.ports import BookmarkRepository
+from app.features.todos.ports import TodoRepository
+from app.shared.users import User
+
+
+@dataclass(frozen=True, slots=True)
+class AppContext:
+    todos: TodoRepository
+    bookmarks: BookmarkRepository
+    user: User | None = None
+```
+
+</details>
+
+## Bind the use cases
+
+Both functions require a user even when a script calls them directly. Declare `unauthorized` on the group so a missing identity returns `401` on either route.
+
+<details id="app-features-bookmarks-use_cases-create_bookmark-py">
+<summary>app/features/bookmarks/use_cases/create_bookmark.py</summary>
+
+```python
+# app/features/bookmarks/use_cases/create_bookmark.py
+from app.server.context import AppContext
+from app.shared.users import OwnerScope, require_user
+
+from ..schemas import Bookmark, CreateBookmark
+
+
+async def create_bookmark(request: CreateBookmark, context: AppContext) -> Bookmark:
+    scope = OwnerScope(require_user(context.user))
+    return await context.bookmarks.create(scope, url=request.url)
+```
+
+</details>
+
+<details id="app-features-bookmarks-use_cases-list_bookmarks-py">
+<summary>app/features/bookmarks/use_cases/list_bookmarks.py</summary>
+
+```python
+# app/features/bookmarks/use_cases/list_bookmarks.py
+from app.server.context import AppContext
+from app.shared.users import OwnerScope, require_user
+
+from ..schemas import Bookmark
+
+
+async def list_bookmarks(context: AppContext) -> list[Bookmark]:
+    scope = OwnerScope(require_user(context.user))
+    return await context.bookmarks.list(scope)
+```
+
+</details>
+
+<details id="app-features-bookmarks-routes-py">
+<summary>app/features/bookmarks/routes.py</summary>
+
+```python
+# app/features/bookmarks/routes.py
+from tenchi.routes import route, route_group
+
+from app.shared.errors import unauthorized
+
+from .contracts import create_bookmark_contract, list_bookmarks_contract
+from .use_cases.create_bookmark import create_bookmark
+from .use_cases.list_bookmarks import list_bookmarks
+
+routes = route_group(
+    route(create_bookmark_contract, create_bookmark),
+    route(list_bookmarks_contract, list_bookmarks),
+    errors=(unauthorized,),
+)
+```
+
+</details>
+
+## Test without HTTP
+
+Give Alice and Bob the same in-memory repository. If the adapter ignores the owner, the last assertion fails. The original todo test also needs the new `bookmarks` field on `AppContext`.
+
+<details id="app-infra-memory_bookmark_repository-py">
+<summary>app/infra/memory_bookmark_repository.py</summary>
+
+```python
+# app/infra/memory_bookmark_repository.py
+from uuid import uuid4
+
+from pydantic import HttpUrl
+
+from app.features.bookmarks.schemas import Bookmark
+from app.shared.users import OwnerScope
+
+
+class MemoryBookmarkRepository:
+    def __init__(self) -> None:
+        self._items: dict[str, list[Bookmark]] = {}
+
+    async def create(self, scope: OwnerScope, *, url: HttpUrl) -> Bookmark:
+        item = Bookmark(id=uuid4().hex, url=url)
+        self._items.setdefault(scope.user.id, []).append(item)
+        return item
+
+    async def list(self, scope: OwnerScope) -> list[Bookmark]:
+        return list(self._items.get(scope.user.id, []))
+```
+
+</details>
+
+<details id="app-features-bookmarks-tests-test_bookmarks-py">
+<summary>app/features/bookmarks/tests/test_bookmarks.py</summary>
+
+```python
+# app/features/bookmarks/tests/test_bookmarks.py
+from dataclasses import replace
+
+import pytest
+from pydantic import HttpUrl
+from tenchi.errors import AppError
+
+from app.features.bookmarks.schemas import CreateBookmark
+from app.features.bookmarks.use_cases.create_bookmark import create_bookmark
+from app.features.bookmarks.use_cases.list_bookmarks import list_bookmarks
+from app.infra.memory_bookmark_repository import MemoryBookmarkRepository
+from app.infra.memory_todo_repository import MemoryTodoRepository
+from app.server.context import AppContext
+from app.shared.errors import unauthorized
+from app.shared.users import User
+
+
+async def test_private_bookmarks() -> None:
+    context = AppContext(
+        todos=MemoryTodoRepository(), bookmarks=MemoryBookmarkRepository()
+    )
+    alice = replace(context, user=User("alice"))
+    bob = replace(context, user=User("bob"))
+    request = CreateBookmark(url=HttpUrl("https://example.org/"))
+
+    with pytest.raises(AppError) as error:
+        await create_bookmark(request, context)
+    assert error.value.definition == unauthorized
+
+    item = await create_bookmark(request, alice)
+    assert await list_bookmarks(alice) == [item]
+    assert await list_bookmarks(bob) == []
+```
+
+</details>
+
+<details id="app-features-todos-tests-test_create_todo-py">
+<summary>app/features/todos/tests/test_create_todo.py</summary>
+
+```python
+# app/features/todos/tests/test_create_todo.py
+from app.features.todos.schemas import CreateTodo
+from app.features.todos.use_cases.create_todo import create_todo
+from app.infra.memory_bookmark_repository import MemoryBookmarkRepository
+from app.infra.memory_todo_repository import MemoryTodoRepository
+from app.server.context import AppContext
+
+
+async def test_create_todo_persists_through_the_repository_port() -> None:
+    context = AppContext(
+        todos=MemoryTodoRepository(), bookmarks=MemoryBookmarkRepository()
+    )
+
+    todo = await create_todo(CreateTodo(title="Buy milk"), context)
+
+    assert todo.title == "Buy milk"
+    assert todo.completed is False
+```
+
+</details>
+
+```shell
+uv run pytest app/features
+```
+
+Both feature tests should pass. The HTTP server still needs a database adapter and a way to identify the caller.
+
+## Save bookmarks in SQLite
+
+Store the owner on each row and filter by that owner in SQL. Open both repositories on one connection per request. The [transaction](/database) commits after Tenchi validates the response.
+
+<details id="app-infra-sqlite_bookmark_repository-py">
+<summary>app/infra/sqlite_bookmark_repository.py</summary>
+
+```python
+# app/infra/sqlite_bookmark_repository.py
+from uuid import uuid4
+
+import aiosqlite
+from pydantic import HttpUrl
+
+from app.features.bookmarks.schemas import Bookmark
+from app.shared.users import OwnerScope
+
+
+async def ensure_bookmark_schema(database_path: str) -> None:
+    async with aiosqlite.connect(database_path) as db:
+        await db.execute(
+            "CREATE TABLE IF NOT EXISTS bookmarks ("
+            "id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, url TEXT NOT NULL)"
+        )
+        await db.commit()
+
+
+class SqliteBookmarkRepository:
+    def __init__(self, db: aiosqlite.Connection) -> None:
+        self._db = db
+
+    async def create(self, scope: OwnerScope, *, url: HttpUrl) -> Bookmark:
+        item = Bookmark(id=uuid4().hex, url=url)
+        await self._db.execute(
+            "INSERT INTO bookmarks (id, owner_id, url) VALUES (?, ?, ?)",
+            (item.id, scope.user.id, str(url)),
+        )
+        return item
+
+    async def list(self, scope: OwnerScope) -> list[Bookmark]:
+        async with self._db.execute(
+            "SELECT id, url FROM bookmarks WHERE owner_id = ? ORDER BY rowid",
+            (scope.user.id,),
+        ) as cursor:
+            return [Bookmark(id=row[0], url=HttpUrl(row[1])) async for row in cursor]
+```
+
+</details>
+
+<details id="app-infra-port_wiring-py">
+<summary>app/infra/port_wiring.py</summary>
+
+```python
+# app/infra/port_wiring.py
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import aiosqlite
+
+from app.features.bookmarks.ports import BookmarkRepository
+from app.features.todos.ports import TodoRepository
+
+from .sqlite_bookmark_repository import SqliteBookmarkRepository, ensure_bookmark_schema
+from .sqlite_todo_repository import SqliteTodoRepository, ensure_sqlite_todo_schema
+
+
+async def ensure_schema(database_path: str) -> None:
+    await ensure_sqlite_todo_schema(database_path)
+    await ensure_bookmark_schema(database_path)
+
+
+@asynccontextmanager
+async def open_repositories(
+    database_path: str,
+) -> AsyncGenerator[tuple[TodoRepository, BookmarkRepository]]:
+    async with aiosqlite.connect(database_path) as db:
+        try:
+            yield SqliteTodoRepository(db), SqliteBookmarkRepository(db)
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
+
+
+@asynccontextmanager
+async def open_todo_repository(
+    database_path: str,
+) -> AsyncGenerator[TodoRepository]:
+    async with open_repositories(database_path) as (todos, _):
+        yield todos
+```
+
+</details>
+
+<details id="app-server-runtime-py">
+<summary>app/server/runtime.py</summary>
+
+```python
+# app/server/runtime.py
+import os
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+
+from app.infra.port_wiring import ensure_schema, open_repositories
+from app.server.context import AppContext
+
+DATABASE_PATH = os.environ.get(
+    "MY_APP_DATABASE",
+    "my_app.db",
+)
+
+
+def create_lifespan(
+    database_path: str,
+) -> Callable[[], AbstractAsyncContextManager[str]]:
+    @asynccontextmanager
+    async def lifespan() -> AsyncGenerator[str]:
+        await ensure_schema(database_path)
+        yield database_path
+
+    return lifespan
+
+
+@asynccontextmanager
+async def create_context(database_path: str) -> AsyncGenerator[AppContext]:
+    async with open_repositories(database_path) as (todos, bookmarks):
+        yield AppContext(todos=todos, bookmarks=bookmarks)
+```
+
+</details>
+
+## Register the routes
+
+The hook checks every contract unless it explicitly allows public access. Keep the original demo endpoints public with two small edits.
+
+1. In `app/features/todos/contracts.py`, add `public=True,` to both `contract(...)` calls. The hook and OpenAPI read this flag.
+2. Put `# doctor: public` on the first line of both `create_todo.py` and `list_todos.py` in `app/features/todos/use_cases/`. This tells `doctor` why they skip authorization. The comment has no effect at runtime.
+
+Use the two fixed tokens below only for this local exercise. For a deployed app, [verify credentials](/authentication) with your identity provider.
+
+<details id="app-server-hooks-py">
+<summary>app/server/hooks.py</summary>
+
+```python
+# app/server/hooks.py
+from dataclasses import replace
+
+from tenchi.errors import AppError
+from tenchi.server import RequestInfo
+
+from app.server.context import AppContext
+from app.shared.errors import unauthorized
+from app.shared.users import User
+
+_USERS = {"alice-token": User("alice"), "bob-token": User("bob")}
+
+
+async def authenticate(info: RequestInfo, context: AppContext) -> AppContext | None:
+    if info.contract.public:
+        return None
+    scheme, _, token = info.headers.get("authorization", "").partition(" ")
+    user = _USERS.get(token)
+    if scheme.lower() != "bearer" or user is None:
+        raise AppError(unauthorized)
+    return replace(context, user=user)
+```
+
+</details>
+
+<details id="app-server-routes-py">
+<summary>app/server/routes.py</summary>
+
+```python
+# app/server/routes.py
+from tenchi.health import health_route
+from tenchi.openapi import openapi_route, swagger_ui_route
+from tenchi.routes import route_group
+
+from app.features.bookmarks.routes import routes as bookmark_routes
+from app.features.todos.routes import routes as todo_routes
+
+OPENAPI_TITLE = "my_app"
+OPENAPI_VERSION = "0.1.0"
+OPENAPI_DESCRIPTION: str | None = None
+OPENAPI_SECURITY = {"bearerAuth": {"type": "http", "scheme": "bearer"}}
+
+api_routes = route_group(todo_routes, bookmark_routes)
+
+routes = route_group(
+    api_routes,
+    openapi_route(
+        api_routes,
+        title=OPENAPI_TITLE,
+        version=OPENAPI_VERSION,
+        description=OPENAPI_DESCRIPTION,
+        security=OPENAPI_SECURITY,
+    ),
+    swagger_ui_route(title=f"{OPENAPI_TITLE} API"),
+    health_route(),
+)
+```
+
+</details>
+
+<details id="app-server-asgi-py">
+<summary>app/server/asgi.py</summary>
+
+```python
+# app/server/asgi.py
+from starlette.applications import Starlette
+from tenchi.server import create_app
+
+from app.server.hooks import authenticate
+from app.server.routes import routes
+from app.server.runtime import DATABASE_PATH, create_context, create_lifespan
+
+
+def build_app(database_path: str = DATABASE_PATH) -> Starlette:
+    return create_app(
+        routes=routes,
+        context_factory=create_context,
+        lifespan=create_lifespan(database_path),
+        hooks=(authenticate,),
+    )
+
+
+app = build_app()
+```
+
+</details>
+
+```shell
+uv run tenchi routes
+```
+
+Look for `POST /bookmarks` and `GET /bookmarks`, both with `[UNAUTHORIZED]`. If they’re missing, check that `bookmark_routes` is in `api_routes`.
+
+## Test across a restart
+
+Use the same temporary database for two app instances. Check a missing token, an attempt to set the owner, a valid write and each user’s list.
+
+<details id="tests-test_bookmarks-py">
+<summary>tests/test_bookmarks.py</summary>
+
+```python
+# tests/test_bookmarks.py
+from pathlib import Path
+
+from tenchi.testing import open_http
+
+from app.server.asgi import build_app
+
+
+async def test_bookmarks_across_restarts(tmp_path: Path) -> None:
+    database = str(tmp_path / "app.db")
+    alice = {"Authorization": "Bearer alice-token"}
+    bob = {"Authorization": "Bearer bob-token"}
+    url = "https://example.org/"
+
+    async with open_http(build_app(database)) as http:
+        assert (await http.get("/bookmarks")).status_code == 401
+        invalid = await http.post(
+            "/bookmarks", headers=alice, json={"url": url, "owner_id": "bob"}
+        )
+        assert invalid.status_code == 422
+        created = await http.post("/bookmarks", headers=alice, json={"url": url})
+        assert created.status_code == 201
+        assert created.json()["url"] == url
+
+    async with open_http(build_app(database)) as http:
+        own = await http.get("/bookmarks", headers=alice)
+        other = await http.get("/bookmarks", headers=bob)
+        assert own.status_code == other.status_code == 200
+        assert own.json() == [created.json()]
+        assert other.json() == []
+```
+
+</details>
+
+```shell
+uv run pytest tests/test_bookmarks.py tests/test_http.py
+uv run tenchi openapi --diff openapi.json
+```
+
+The tests should pass, including the original public todos. The diff exits with status `1`. Both bookmark operations are additions, and the new security scheme needs review.
+
+```text
+0 breaking, 2 additive, 0 metadata, 1 unknown
+```
+
+Check that the hook exempts public routes and only the bookmark group declares `401`. Once you’ve reviewed those changes, save the snapshot.
+
+```shell
+uv run tenchi openapi --write openapi.json
+uv run tenchi check
+```
+
+All seven checks should pass. In `openapi.json`, the todo operations have `security: []`. Bookmarks inherit the document’s bearer requirement. [Verification against the original starter](/openapi#compare-with-git) still reports `review required`.
+
+## Try both users
+
+Start `uv run tenchi dev`. In another terminal, save a bookmark as Alice and compare the lists.
+
+```shell
+curl -i http://127.0.0.1:8000/bookmarks \
+  -H 'Authorization: Bearer alice-token' \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.org/"}'
+
+curl -H 'Authorization: Bearer alice-token' http://127.0.0.1:8000/bookmarks
+curl -H 'Authorization: Bearer bob-token' http://127.0.0.1:8000/bookmarks
+```
+
+Alice’s list contains the saved URL and its generated ID. Bob gets `[]`. If either request fails, [check the response](/troubleshooting).

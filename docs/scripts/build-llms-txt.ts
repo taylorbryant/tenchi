@@ -46,15 +46,14 @@ export function cleanPage(source: string): string {
     }
     const cleaned = line
       .replace(/<\/?[A-Za-z][^<>]*\/?>/g, "")
-      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    if (line.trim() && !cleaned.trim()) continue;
-    output.push(cleaned.trimEnd());
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .trimEnd();
+    // Collapse blank lines only in prose. Python examples need their spacing.
+    if (!cleaned && (line.trim() || output.at(-1) === "")) continue;
+    output.push(cleaned);
   }
 
-  return output
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return output.join("\n").trim();
 }
 
 function main(): void {

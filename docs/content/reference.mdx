@@ -1,11 +1,15 @@
 # Python API
 
-Import from the module that owns the function. Open a signature to see its arguments and defaults. Arguments after `*` are keyword-only.
+Open an entry for its inputs, result and common mistakes. Arguments after `*` are keyword-only. Arguments before `/` are positional-only. See the [export index](#complete-export-index) for every public name.
 
 ## HTTP
 
 <details id="tenchi-contracts-contract">
 <summary>tenchi.contracts · contract</summary>
+
+Describe one [HTTP operation](/contracts). Pass types for `request` (body), `params` (path), `query` and `headers`. Set `response` and `status` for a single success case. The returned `Contract` also drives the client and OpenAPI.
+
+Match every path placeholder to a field in `params`. A contract becomes reachable only after you bind and register it.
 
 ```text
 contract(
@@ -44,6 +48,10 @@ contract(
 <details id="tenchi-routes-route">
 <summary>tenchi.routes · route</summary>
 
+Bind a contract to an async function. The resulting `Route` supplies the declared inputs and `context` by keyword. Match the input names and annotations, even if the function only uses some fields.
+
+For a single response, return the declared type and build any `response_headers` from that result. For multiple responses, pass a synchronous `present` function instead. [See both patterns](/responses).
+
 ```text
 route(
     contract,
@@ -59,6 +67,10 @@ route(
 <details id="tenchi-routes-route_group">
 <summary>tenchi.routes · route_group</summary>
 
+Combine routes and nested groups into one flat `RouteGroup`. A prefix such as `"/v1"` applies to every path. Omit the trailing slash.
+
+Use `errors` for failures shared by the group, including [hook errors](/authentication). Pass those definitions separately to typed clients using the original contracts.
+
 ```text
 route_group(
     *items,
@@ -71,6 +83,10 @@ route_group(
 
 <details id="tenchi-server-create_app">
 <summary>tenchi.server · create_app</summary>
+
+Build the [Starlette app](/server#build-the-application) from a route group and a context factory. The factory runs per request. It can take the state yielded by `lifespan`, or take no arguments.
+
+Use `hooks` for request identity. Setting `public=False` on a contract alone won’t authenticate a caller. Register a verifier in `webhooks` for every [signed webhook](/webhooks).
 
 ```text
 create_app(
@@ -89,12 +105,71 @@ create_app(
 
 </details>
 
+<details id="tenchi-errors-errordef">
+<summary>tenchi.errors · ErrorDef and AppError</summary>
+
+Define an [expected failure](/errors) once and raise `AppError(definition)` when it occurs. Only include public values in `details`. List allowed header names on `ErrorDef` before sending values.
+
+Declare the error on the contract or its group. Otherwise the HTTP caller gets a [generic 500](/troubleshooting#an-expected-401-or-404-becomes-500).
+
+```text
+ErrorDef(code, status, message, headers=()) -> ErrorDef
+AppError(
+    definition, *, message=None, details=None, headers=None
+) -> AppError
+```
+
+</details>
+
+<details id="tenchi-responses-response">
+<summary>tenchi.responses · response and present</summary>
+
+Use `response` for each possible success status in `contract(responses=...)`. The route’s presenter calls `present` with one of those definitions and the matching body and headers. Keep the HTTP choice [in the presenter](/responses#status-dependent-responses). Mixing `responses` with the single `response` option fails at declaration.
+
+```text
+response(
+    body, /, *body_alternatives,
+    status, headers=None, media_type="application/json",
+    description="Successful response",
+    passthrough=False, examples=None,
+) -> ResponseDef
+
+present(
+    definition, body=<omitted>, /, *,
+    headers=<omitted>, response=None,
+) -> PresentedResponse
+```
+
+</details>
+
+<details id="tenchi-openapi-openapi_schema">
+<summary>tenchi.openapi · openapi_schema and openapi_route</summary>
+
+Generate a [document](/openapi) from `api_routes` or add a route that serves it. Pass the same title, version, description and security schemes to the CLI and the server. Keep the docs route outside `api_routes` so the document only describes your API.
+
+```text
+openapi_schema(
+    routes, *, title, version, description=None, security=None
+) -> dict[str, Any]
+
+openapi_route(
+    routes, *, title, version, description=None, security=None,
+    path="/openapi.json", tags=("docs",), public=True,
+) -> Route
+```
+
+</details>
+
 See [contracts](/contracts), [responses](/responses) and [server setup](/server) for examples.
 
 ## Clients and testing
 
 <details id="tenchi-client-client">
 <summary>tenchi.client · Client</summary>
+
+Create a [typed HTTP client](/client) with `base_url` and optional default headers. Use `async with` to close the connection pool. Include any group-level error definitions in `errors`.
+
+If you pass your own `httpx.AsyncClient` as `http`, configure the URL, headers and transport on that object and close it yourself.
 
 ```text
 Client(
@@ -114,6 +189,10 @@ Client(
 <details id="tenchi-client-client-call">
 <summary>tenchi.client · Client.call</summary>
 
+Send the contract’s declared inputs and get its validated response body. Omit `request` when the operation has no body. A declared application failure raises `AppError`. An unexpected response can raise `UnexpectedResponseError`.
+
+For status and headers, call `await client.call_with_response(...)` with the same arguments. It returns a [ClientResponse](/client#read-the-location-header) with `body`, `headers`, `http_response` and `definition`.
+
 ```text
 await client.call(
     contract,
@@ -130,6 +209,8 @@ await client.call(
 
 <details id="tenchi-testing-open_client">
 <summary>tenchi.testing · open_client</summary>
+
+Use `async with open_client(app) as client` to run the app’s lifespan and call contracts in process. Pass `errors` for shared application failures. Invalid input may fail before the server sees it.
 
 ```text
 open_client(
@@ -148,6 +229,8 @@ open_client(
 <details id="tenchi-testing-open_http">
 <summary>tenchi.testing · open_http</summary>
 
+Use `async with open_http(app) as http` to exercise [raw HTTP](/testing#check-invalid-input) in process, including startup and shutdown. Send malformed input or inspect `response.status_code` and headers. Give the app a temporary database to keep test writes separate.
+
 ```text
 open_http(
     app,
@@ -160,6 +243,66 @@ open_http(
 </details>
 
 Use [the client](/client) to call a service or [test in process](/testing) with a temporary database.
+
+## Outside HTTP
+
+<details id="tenchi-execution-execute">
+<summary>tenchi.execution · execute and open_context</summary>
+
+Call a use case from a [worker or script](/execution). Pass a Python value as `request` or serialized JSON as `request_json`. Invalid input raises `ExecutionInputError` before a context factory runs. Supply identity yourself because HTTP hooks won’t run.
+
+Both helpers accept a context value or zero-argument factory. Use `async with open_context(source)` to manage a scope explicitly. Bind any lifespan state before passing a factory.
+
+```text
+await execute(
+    use_case, *, context, request=<omitted>,
+    request_json=None, use_case_observers=(),
+) -> the use case’s result
+
+open_context(source) -> async context manager yielding the context
+```
+
+</details>
+
+<details id="tenchi-jobs-job">
+<summary>tenchi.jobs · job and job_message</summary>
+
+Define a [queued message](/jobs) with a stable name, input type and result type. Use `result=None` for no output. `job_message` returns a validated name and `payload_json` bytes for your queue. Your producer still needs to enqueue them.
+
+```text
+job(name, *, request, result, description=None) -> Job
+job_message(declaration, request) -> JobMessage
+```
+
+</details>
+
+<details id="tenchi-tasks-task">
+<summary>tenchi.tasks · task</summary>
+
+Give an operator a named [maintenance command](/tasks). Its async use case accepts `context` and optionally `request`. Register the returned `Task` with the runner. Scheduling and retrying are separate responsibilities.
+
+```text
+task(name, use_case, *, description=None) -> Task
+```
+
+</details>
+
+<details id="tenchi-tools-tool">
+<summary>tenchi.tools · tool and tool_handler</summary>
+
+Declare an [application tool](/tools) with its input, result and visible errors. Bind it to an async use case with `tool_handler`. Omit `request` for a tool without input. Flags such as `read_only` describe behavior. Authorize the caller inside the use case.
+
+```text
+tool(
+    name, *, request=None, result, description, errors=(),
+    read_only=False, destructive=None, idempotent=None,
+    open_world=True,
+) -> Tool
+
+tool_handler(declaration, use_case) -> ToolBinding
+```
+
+</details>
 
 ## Complete export index
 

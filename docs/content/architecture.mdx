@@ -14,7 +14,9 @@ Keep each feature’s HTTP definitions, behavior and tests together. Wire shared
 | Define a permission | `features/todos/policy.py` |
 | Describe storage | `features/todos/ports.py` |
 | Write SQL | `infra/sqlite_todo_repository.py` |
-| Supply dependencies | `server/context.py` and `server/asgi.py` |
+| Declare dependencies | `server/context.py` |
+| Supply adapters | `infra/port_wiring.py` and `server/runtime.py` |
+| Build the app | `server/asgi.py` |
 | Share an error | `shared/errors.py` |
 
 ## Check dependencies
@@ -31,4 +33,6 @@ If a use case imports a database adapter, move the operation it needs into a [po
 uv run tenchi make feature notes --dry-run
 ```
 
-Check the file list, then run `uv run tenchi make feature notes` and follow the wiring steps. To add optional feature files, pass `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. [Server setup](/cli) is separate.
+Check the file list, then run `uv run tenchi make feature notes` and follow the wiring steps. [Build private bookmarks](/new-feature) for a complete example.
+
+For optional feature files, pass `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. [Server setup](/cli) is separate.

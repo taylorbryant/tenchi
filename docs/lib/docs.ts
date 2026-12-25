@@ -64,6 +64,13 @@ export const docsSections = [
         priority: 0.85,
       },
       {
+        path: "/new-feature",
+        title: "Build a new feature",
+        navLabel: "Build a new feature",
+        description: "Add private bookmarks to the starter and test two users.",
+        priority: 0.85,
+      },
+      {
         path: "/architecture",
         title: "Project structure",
         navLabel: "Project structure",
@@ -312,7 +319,15 @@ export const docsSections = [
         path: "/reference",
         title: "Python API",
         navLabel: "Python API",
-        description: "Find a public symbol and its module.",
+        description: "Look up signatures, return values and common mistakes.",
+        priority: 0.85,
+      },
+      {
+        path: "/troubleshooting",
+        title: "Troubleshooting",
+        navLabel: "Troubleshooting",
+        description:
+          "Diagnose startup errors, failed requests and failing checks.",
         priority: 0.85,
       },
       {

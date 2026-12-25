@@ -54,6 +54,7 @@ def test_docs_cover_the_framework_workflow() -> None:
         "index",
         "getting-started",
         "build-a-feature",
+        "new-feature",
         "secure-todos",
         "idempotency",
         "existing-project",
@@ -91,6 +92,7 @@ def test_docs_cover_the_framework_workflow() -> None:
         "agents",
         "mcp",
         "reference",
+        "troubleshooting",
         "stability",
     }
     pages = {page.stem for page in _pages()}

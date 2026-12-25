@@ -52,7 +52,10 @@ async with open_http(app) as http:
 assert response.status_code == 422
 assert response.headers["x-tenchi-error-source"] == "framework"
 assert response.json()["code"] == "VALIDATION_ERROR"
+assert response.json()["request_id"] == response.headers["x-request-id"]
 ```
+
+Two [error responses](/errors#trace-a-failure) can have different `request_id` values. To check that missing and inaccessible records look alike, compare status, code and message. Check that `details` reveals nothing about the owner.
 
 ## Run the tests
 

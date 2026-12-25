@@ -47,6 +47,40 @@ def _starter(root: Path) -> None:
         _write(root, name, content)
 
 
+def _commit_starter(root: Path) -> str:
+    _starter(root)
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("add", ".")
+    git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "--no-gpg-sign",
+        "-qm",
+        "Start with Tenchi",
+    )
+    return git("rev-parse", "HEAD")
+
+
+def _copy_examples(root: Path, page: str) -> None:
+    written: set[str] = set()
+    for block in _blocks(page):
+        header, _, content = block.partition("\n")
+        assert header.startswith(("# app/", "# tests/"))
+        name = header.removeprefix("# ")
+        assert name not in written, name
+        written.add(name)
+        _write(root, name, content)
+
+
 def _quickstart_schema(root: Path) -> None:
     schema = next(
         block
@@ -71,6 +105,84 @@ def test_quickstart_rejects_blank_titles_before_saving(tmp_path: Path) -> None:
     _quickstart_schema(tmp_path)
     _passes(tmp_path, *args)
     _passes(tmp_path, "-m", "tenchi.cli", "openapi", "--check", "openapi.json")
+
+
+def test_agent_walkthrough_catches_a_breaking_change_after_local_checks(
+    tmp_path: Path,
+) -> None:
+    baseline = _commit_starter(tmp_path)
+    cli = ("-m", "tenchi.cli")
+    app_map = json.loads(_passes(tmp_path, *cli, "map", "--feature", "todos", "--json"))
+    assert app_map["summary"]["contracts"] == 2
+    test, model = _blocks("agents.mdx")
+    tests = tmp_path / "tests/test_http.py"
+    tests.write_text(tests.read_text() + "\n\n" + test)
+    args = ("-m", "pytest", "-q", "tests/test_http.py", "-k", "test_title_limit")
+    before = _run(tmp_path, *args)
+    assert before.returncode == 1 and "201 == 422" in before.stdout, before.stdout
+
+    schemas = tmp_path / "app/features/todos/schemas.py"
+    original = schemas.read_text()
+    schemas.write_text(
+        original[: original.index("class CreateTodo")]
+        + model
+        + original[original.index("\n\nclass Todo") :]
+    )
+    _passes(tmp_path, *args)
+    diff = _run(tmp_path, *cli, "openapi", "--diff", "openapi.json")
+    assert diff.returncode == 1 and "maxLength constraint changed" in diff.stdout
+    _passes(tmp_path, *cli, "openapi", "--write", "openapi.json")
+    result = _run(tmp_path, *cli, "verify", "--base-ref", baseline, "--json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    receipt = json.loads(result.stdout)
+    assert receipt["ok"] is False
+    assert receipt["check"]["ok"] is True, receipt["check"]
+    assert receipt["check"]["counts"]["passed"] == 7
+    assert receipt["openapi"]["status"] == "incompatible"
+    assert receipt["openapi"]["counts"]["breaking"] == 1
+
+
+def test_new_feature_keeps_demo_routes_public_and_scopes_bookmarks(
+    tmp_path: Path,
+) -> None:
+    _starter(tmp_path)
+    cli = ("-m", "tenchi.cli")
+    generate = ("make", "feature", "bookmarks")
+    _passes(tmp_path, *cli, *generate, "--dry-run")
+    assert not (tmp_path / "app/features/bookmarks").exists()
+    _passes(tmp_path, *cli, *generate)
+    _copy_examples(tmp_path, "new-feature.mdx")
+
+    todos = tmp_path / "app/features/todos"
+    contracts = todos / "contracts.py"
+    contracts.write_text(
+        contracts.read_text().replace(
+            'path="/todos",', 'path="/todos",\n    public=True,'
+        )
+    )
+    unguarded = _run(tmp_path, *cli, "doctor", "--json")
+    assert unguarded.returncode == 1
+    assert "TENCHI_DOCTOR_AUTHORIZATION_INCONSISTENT" in unguarded.stdout
+    for name in ("create_todo.py", "list_todos.py"):
+        path = todos / "use_cases" / name
+        path.write_text("# doctor: public\n" + path.read_text())
+
+    _passes(
+        tmp_path, "-m", "pytest", "-q", "tests/test_bookmarks.py", "tests/test_http.py"
+    )
+    diff = _run(tmp_path, *cli, "openapi", "--diff", "openapi.json")
+    assert diff.returncode == 1
+    assert "0 breaking, 2 additive, 0 metadata, 1 unknown" in diff.stdout
+    assert "security scheme definitions changed" in diff.stdout
+    _passes(tmp_path, *cli, "openapi", "--write", "openapi.json")
+    document = json.loads((tmp_path / "openapi.json").read_text())
+    assert document["security"] == [{"bearerAuth": []}]
+    for method in ("get", "post"):
+        assert document["paths"]["/todos"][method]["security"] == []
+        operation = document["paths"]["/bookmarks"][method]
+        assert "security" not in operation and "401" in operation["responses"]
+    checks = json.loads(_passes(tmp_path, *cli, "check", "--json"))
+    assert checks["ok"] and checks["counts"]["passed"] == 7
 
 
 def test_change_plan_reviews_snapshot_before_writing_and_checking(
@@ -143,10 +255,7 @@ def test_secure_todos_tutorial(tmp_path: Path) -> None:
             "    route(complete_todo_contract, complete_todo),",
         )
     )
-    for block in _blocks("secure-todos.mdx"):
-        header, _, content = block.partition("\n")
-        assert header.startswith(("# app/", "# tests/"))
-        _write(tmp_path, header.removeprefix("# "), content)
+    _copy_examples(tmp_path, "secure-todos.mdx")
 
     # The tutorial deliberately changes authentication and tells readers to
     # review that incompatibility before accepting the new snapshot.
