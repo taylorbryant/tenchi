@@ -7,7 +7,7 @@ incomplete analysis for compatibility.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -26,6 +26,7 @@ from ._compatibility_http import (
     parameters,
     tenchi_error_codes,
 )
+from ._compatibility_manifests import ManifestComparator
 from ._manifest_validation import (
     evaluation_manifest_document,
     job_manifest_document,
@@ -142,7 +143,7 @@ class _Collector:
             self.values.append(CompatibilityChange(severity, location, message))
 
 
-class _Analyzer:
+class _OpenApiAnalyzer:
     def __init__(self, baseline: JsonObject, current: JsonObject) -> None:
         self.baseline = baseline
         self.current = current
@@ -685,190 +686,7 @@ def analyze_openapi_compatibility(
     """
     before = _document(baseline, label="baseline")
     after = _document(current, label="current")
-    return _Analyzer(before, after).run()
-
-
-class _ToolAnalyzer:
-    def __init__(self, baseline: JsonObject, current: JsonObject) -> None:
-        self.baseline = baseline
-        self.current = current
-        self.changes = _Collector()
-
-    def run(self) -> CompatibilityReport:
-        before_version = self.baseline["schema_version"]
-        after_version = self.current["schema_version"]
-        if before_version != after_version:
-            self.changes.add(
-                "unknown",
-                "tool manifest",
-                "manifest schema version changed",
-            )
-            return CompatibilityReport(tuple(self.changes.values))
-
-        before_tools = _tools_by_name(self.baseline)
-        after_tools = _tools_by_name(self.current)
-        before_names = set(before_tools)
-        after_names = set(after_tools)
-        for name in sorted(after_names - before_names):
-            self.changes.add("additive", f"tool {name!r}", "tool added")
-        for name in sorted(before_names - after_names):
-            self.changes.add("breaking", f"tool {name!r}", "tool removed")
-        for name in sorted(before_names & after_names):
-            self._compare_tool(
-                before_tools[name],
-                after_tools[name],
-                location=f"tool {name!r}",
-            )
-
-        known = {"schema_version", "tools"}
-        if any(
-            field_changed(self.baseline, self.current, key)
-            for key in (set(self.baseline) | set(self.current)) - known
-        ):
-            self.changes.add(
-                "unknown",
-                "tool manifest",
-                "unsupported manifest fields changed",
-            )
-        return CompatibilityReport(tuple(self.changes.values))
-
-    def _compare_tool(
-        self,
-        before: JsonObject,
-        after: JsonObject,
-        *,
-        location: str,
-    ) -> None:
-        if field_changed(before, after, "description"):
-            self.changes.add("metadata", location, "description changed")
-
-        before_input = as_object(before["input_schema"])
-        after_input = as_object(after["input_schema"])
-        compare_schema(
-            before_input,
-            after_input,
-            direction="input",
-            baseline=before_input,
-            current=after_input,
-            location=f"{location} input",
-            changes=self.changes,
-        )
-        before_output = as_object(before["output_schema"])
-        after_output = as_object(after["output_schema"])
-        compare_schema(
-            before_output,
-            after_output,
-            direction="output",
-            baseline=before_output,
-            current=after_output,
-            location=f"{location} output",
-            changes=self.changes,
-        )
-        self._compare_errors(
-            _tool_errors(before),
-            _tool_errors(after),
-            location=location,
-        )
-        self._compare_annotations(
-            as_object(before["annotations"]),
-            as_object(after["annotations"]),
-            location=location,
-        )
-
-        known = {
-            "name",
-            "description",
-            "input_schema",
-            "output_schema",
-            "errors",
-            "annotations",
-        }
-        if any(
-            field_changed(before, after, key)
-            for key in (set(before) | set(after)) - known
-        ):
-            self.changes.add(
-                "unknown",
-                location,
-                "unsupported tool fields changed",
-            )
-
-    def _compare_errors(
-        self,
-        before: dict[str, JsonObject],
-        after: dict[str, JsonObject],
-        *,
-        location: str,
-    ) -> None:
-        before_codes = set(before)
-        after_codes = set(after)
-        for code in sorted(after_codes - before_codes):
-            self.changes.add(
-                "breaking",
-                f"{location} error {code!r}",
-                "application error added",
-            )
-        for code in sorted(before_codes - after_codes):
-            self.changes.add(
-                "additive",
-                f"{location} error {code!r}",
-                "application error removed",
-            )
-        for code in sorted(before_codes & after_codes):
-            error_location = f"{location} error {code!r}"
-            before_error = before[code]
-            after_error = after[code]
-            if field_changed(before_error, after_error, "message"):
-                self.changes.add(
-                    "metadata",
-                    error_location,
-                    "error message changed",
-                )
-            if any(
-                field_changed(before_error, after_error, key)
-                for key in (set(before_error) | set(after_error)) - {"code", "message"}
-            ):
-                self.changes.add(
-                    "unknown",
-                    error_location,
-                    "unsupported error fields changed",
-                )
-
-    def _compare_annotations(
-        self,
-        before: JsonObject,
-        after: JsonObject,
-        *,
-        location: str,
-    ) -> None:
-        safer_value = {
-            "read_only": True,
-            "destructive": False,
-            "idempotent": True,
-            "open_world": False,
-        }
-        for name, safe in safer_value.items():
-            before_value = before[name]
-            after_value = after[name]
-            if before_value == after_value:
-                continue
-            severity: ChangeSeverity = "additive" if after_value == safe else "breaking"
-            self.changes.add(
-                severity,
-                f"{location} annotation {name!r}",
-                f"changed from {str(before_value).lower()} "
-                f"to {str(after_value).lower()}",
-            )
-        known = set(safer_value)
-        if any(
-            field_changed(before, after, key)
-            for key in (set(before) | set(after)) - known
-        ):
-            self.changes.add(
-                "unknown",
-                f"{location} annotations",
-                "unsupported safety annotations changed",
-            )
+    return _OpenApiAnalyzer(before, after).run()
 
 
 def analyze_tool_compatibility(
@@ -883,71 +701,9 @@ def analyze_tool_compatibility(
     """
     before = tool_manifest_document(baseline, label="baseline")
     after = tool_manifest_document(current, label="current")
-    return _ToolAnalyzer(before, after).run()
-
-
-class _JobAnalyzer:
-    def __init__(self, baseline: JsonObject, current: JsonObject) -> None:
-        self.baseline = baseline
-        self.current = current
-        self.changes = _Collector()
-
-    def run(self) -> CompatibilityReport:
-        if self.baseline["schema_version"] != self.current["schema_version"]:
-            self.changes.add(
-                "unknown",
-                "job manifest",
-                "manifest schema version changed",
-            )
-            return CompatibilityReport(tuple(self.changes.values))
-
-        before_jobs = _jobs_by_name(self.baseline)
-        after_jobs = _jobs_by_name(self.current)
-        before_names = set(before_jobs)
-        after_names = set(after_jobs)
-        for name in sorted(after_names - before_names):
-            self.changes.add("additive", f"job {name!r}", "job added")
-        for name in sorted(before_names - after_names):
-            self.changes.add("breaking", f"job {name!r}", "job removed")
-        for name in sorted(before_names & after_names):
-            before = before_jobs[name]
-            after = after_jobs[name]
-            location = f"job {name!r}"
-            if field_changed(before, after, "description"):
-                self.changes.add("metadata", location, "description changed")
-            before_input = as_object(before["input_schema"])
-            after_input = as_object(after["input_schema"])
-            compare_schema(
-                before_input,
-                after_input,
-                direction="input",
-                baseline=before_input,
-                current=after_input,
-                location=f"{location} input",
-                changes=self.changes,
-            )
-            known = {"name", "description", "input_schema"}
-            if any(
-                field_changed(before, after, key)
-                for key in (set(before) | set(after)) - known
-            ):
-                self.changes.add(
-                    "unknown",
-                    location,
-                    "unsupported job fields changed",
-                )
-
-        known = {"schema_version", "jobs"}
-        if any(
-            field_changed(self.baseline, self.current, key)
-            for key in (set(self.baseline) | set(self.current)) - known
-        ):
-            self.changes.add(
-                "unknown",
-                "job manifest",
-                "unsupported manifest fields changed",
-            )
-        return CompatibilityReport(tuple(self.changes.values))
+    changes = _Collector()
+    ManifestComparator(changes).compare(before, after, kind="tool")
+    return CompatibilityReport(tuple(changes.values))
 
 
 def analyze_job_compatibility(
@@ -957,250 +713,9 @@ def analyze_job_compatibility(
     """Classify changes between versioned durable job-message manifests."""
     before = job_manifest_document(baseline, label="baseline")
     after = job_manifest_document(current, label="current")
-    return _JobAnalyzer(before, after).run()
-
-
-class _EvaluationAnalyzer:
-    def __init__(self, baseline: JsonObject, current: JsonObject) -> None:
-        self.baseline = baseline
-        self.current = current
-        self.changes = _Collector()
-
-    def run(self) -> CompatibilityReport:
-        if self.baseline["schema_version"] != self.current["schema_version"]:
-            self.changes.add(
-                "unknown",
-                "evaluation manifest",
-                "manifest schema version changed",
-            )
-            return CompatibilityReport(tuple(self.changes.values))
-
-        before_items = _evaluations_by_name(self.baseline)
-        after_items = _evaluations_by_name(self.current)
-        before_names = set(before_items)
-        after_names = set(after_items)
-        for name in sorted(after_names - before_names):
-            self.changes.add("additive", f"evaluation {name!r}", "evaluation added")
-        for name in sorted(before_names - after_names):
-            self.changes.add("breaking", f"evaluation {name!r}", "evaluation removed")
-        for name in sorted(before_names & after_names):
-            self._compare_evaluation(
-                before_items[name],
-                after_items[name],
-                location=f"evaluation {name!r}",
-            )
-
-        known = {"schema_version", "evaluations"}
-        if any(
-            field_changed(self.baseline, self.current, key)
-            for key in (set(self.baseline) | set(self.current)) - known
-        ):
-            self.changes.add(
-                "unknown",
-                "evaluation manifest",
-                "unsupported manifest fields changed",
-            )
-        return CompatibilityReport(tuple(self.changes.values))
-
-    def _compare_evaluation(
-        self,
-        before: JsonObject,
-        after: JsonObject,
-        *,
-        location: str,
-    ) -> None:
-        if field_changed(before, after, "description"):
-            self.changes.add("metadata", location, "description changed")
-
-        before_kind = before["kind"]
-        after_kind = after["kind"]
-        if before_kind != after_kind:
-            severity: ChangeSeverity = (
-                "breaking" if after_kind == "model" else "additive"
-            )
-            self.changes.add(
-                severity,
-                location,
-                f"kind changed from {before_kind!r} to {after_kind!r}",
-            )
-
-        self._compare_names(
-            cast(Sequence[str], before["cases"]),
-            cast(Sequence[str], after["cases"]),
-            location=location,
-            subject="case",
-        )
-        if before["case_schema"] != after["case_schema"]:
-            self.changes.add(
-                "unknown",
-                f"{location} case schema",
-                "case schema changed",
-            )
-        self._compare_metrics(
-            _evaluation_metrics(before),
-            _evaluation_metrics(after),
-            location=location,
-        )
-        self._compare_limit(
-            cast(float, before["timeout_seconds"]),
-            cast(float, after["timeout_seconds"]),
-            location=f"{location} timeout",
-            subject="timeout",
-            stricter_when="lower",
-        )
-        self._compare_optional_limit(
-            cast(int | None, before["max_tokens"]),
-            cast(int | None, after["max_tokens"]),
-            location=f"{location} token budget",
-            subject="token budget",
-        )
-        self._compare_optional_limit(
-            cast(float | None, before["max_cost_usd"]),
-            cast(float | None, after["max_cost_usd"]),
-            location=f"{location} cost budget",
-            subject="cost budget",
-        )
-
-        known = {
-            "name",
-            "description",
-            "kind",
-            "case_schema",
-            "cases",
-            "metrics",
-            "timeout_seconds",
-            "max_tokens",
-            "max_cost_usd",
-        }
-        if any(
-            field_changed(before, after, key)
-            for key in (set(before) | set(after)) - known
-        ):
-            self.changes.add("unknown", location, "unsupported fields changed")
-
-    def _compare_names(
-        self,
-        before: Sequence[str],
-        after: Sequence[str],
-        *,
-        location: str,
-        subject: str,
-    ) -> None:
-        before_names = set(before)
-        after_names = set(after)
-        for name in sorted(after_names - before_names):
-            self.changes.add(
-                "additive",
-                f"{location} {subject} {name!r}",
-                f"{subject} added",
-            )
-        for name in sorted(before_names - after_names):
-            self.changes.add(
-                "breaking",
-                f"{location} {subject} {name!r}",
-                f"{subject} removed",
-            )
-        before_shared = [name for name in before if name in after_names]
-        after_shared = [name for name in after if name in before_names]
-        if before_shared != after_shared:
-            self.changes.add(
-                "unknown",
-                f"{location} {subject} execution order",
-                f"{subject} execution order changed",
-            )
-
-    def _compare_metrics(
-        self,
-        before: dict[str, JsonObject],
-        after: dict[str, JsonObject],
-        *,
-        location: str,
-    ) -> None:
-        before_names = set(before)
-        after_names = set(after)
-        for name in sorted(after_names - before_names):
-            self.changes.add(
-                "additive",
-                f"{location} metric {name!r}",
-                "metric added",
-            )
-        for name in sorted(before_names - after_names):
-            self.changes.add(
-                "breaking",
-                f"{location} metric {name!r}",
-                "metric removed",
-            )
-        for name in sorted(before_names & after_names):
-            metric_location = f"{location} metric {name!r}"
-            before_metric = before[name]
-            after_metric = after[name]
-            if field_changed(before_metric, after_metric, "description"):
-                self.changes.add(
-                    "metadata",
-                    metric_location,
-                    "description changed",
-                )
-            self._compare_limit(
-                cast(float, before_metric["threshold"]),
-                cast(float, after_metric["threshold"]),
-                location=f"{metric_location} threshold",
-                subject="threshold",
-                stricter_when="higher",
-            )
-            known = {"name", "description", "threshold"}
-            if any(
-                field_changed(before_metric, after_metric, key)
-                for key in (set(before_metric) | set(after_metric)) - known
-            ):
-                self.changes.add(
-                    "unknown",
-                    metric_location,
-                    "unsupported fields changed",
-                )
-
-    def _compare_limit(
-        self,
-        before: int | float,
-        after: int | float,
-        *,
-        location: str,
-        subject: str,
-        stricter_when: Literal["higher", "lower"],
-    ) -> None:
-        if before == after:
-            return
-        stricter = after > before if stricter_when == "higher" else after < before
-        severity: ChangeSeverity = "additive" if stricter else "breaking"
-        self.changes.add(
-            severity,
-            location,
-            f"{subject} {'increased' if after > before else 'decreased'} "
-            f"from {before} to {after}",
-        )
-
-    def _compare_optional_limit(
-        self,
-        before: int | float | None,
-        after: int | float | None,
-        *,
-        location: str,
-        subject: str,
-    ) -> None:
-        if before == after:
-            return
-        if before is None:
-            self.changes.add("additive", location, f"{subject} added")
-            return
-        if after is None:
-            self.changes.add("breaking", location, f"{subject} removed")
-            return
-        self._compare_limit(
-            before,
-            after,
-            location=location,
-            subject=subject,
-            stricter_when="lower",
-        )
+    changes = _Collector()
+    ManifestComparator(changes).compare(before, after, kind="job")
+    return CompatibilityReport(tuple(changes.values))
 
 
 def analyze_evaluation_compatibility(
@@ -1210,29 +725,18 @@ def analyze_evaluation_compatibility(
     """Classify changes between payload-free evaluation policy manifests."""
     before = evaluation_manifest_document(baseline, label="baseline")
     after = evaluation_manifest_document(current, label="current")
-    return _EvaluationAnalyzer(before, after).run()
+    changes = _Collector()
+    ManifestComparator(changes).compare(before, after, kind="evaluation")
+    return CompatibilityReport(tuple(changes.values))
 
 
 def render_compatibility_report(
     report: CompatibilityReport, *, baseline_path: str
 ) -> str:
     """Render a concise human-readable compatibility report."""
-    counts = ", ".join(
-        f"{report.count(severity)} {severity}" for severity in _SEVERITIES
+    return _render_report(
+        report, baseline_path=baseline_path, boundary="OpenAPI", subject="API"
     )
-    lines = [
-        f"OpenAPI compatibility against {baseline_path}: {report.status}",
-        counts,
-    ]
-    if not report.changes:
-        lines.append("No API changes found.")
-        return "\n".join(lines) + "\n"
-    for severity in _SEVERITIES:
-        group = [change for change in report.changes if change.severity == severity]
-        if group:
-            lines.extend(("", severity.upper()))
-            lines.extend(f"  - {change.location}: {change.message}" for change in group)
-    return "\n".join(lines) + "\n"
 
 
 def render_tool_compatibility_report(
@@ -1241,22 +745,9 @@ def render_tool_compatibility_report(
     baseline_path: str,
 ) -> str:
     """Render a concise human-readable application-tool compatibility report."""
-    counts = ", ".join(
-        f"{report.count(severity)} {severity}" for severity in _SEVERITIES
+    return _render_report(
+        report, baseline_path=baseline_path, boundary="Tool", subject="tool"
     )
-    lines = [
-        f"Tool compatibility against {baseline_path}: {report.status}",
-        counts,
-    ]
-    if not report.changes:
-        lines.append("No tool changes found.")
-        return "\n".join(lines) + "\n"
-    for severity in _SEVERITIES:
-        group = [change for change in report.changes if change.severity == severity]
-        if group:
-            lines.extend(("", severity.upper()))
-            lines.extend(f"  - {change.location}: {change.message}" for change in group)
-    return "\n".join(lines) + "\n"
 
 
 def render_job_compatibility_report(
@@ -1265,22 +756,9 @@ def render_job_compatibility_report(
     baseline_path: str,
 ) -> str:
     """Render a concise human-readable job-message compatibility report."""
-    counts = ", ".join(
-        f"{report.count(severity)} {severity}" for severity in _SEVERITIES
+    return _render_report(
+        report, baseline_path=baseline_path, boundary="Job", subject="job message"
     )
-    lines = [
-        f"Job compatibility against {baseline_path}: {report.status}",
-        counts,
-    ]
-    if not report.changes:
-        lines.append("No job message changes found.")
-        return "\n".join(lines) + "\n"
-    for severity in _SEVERITIES:
-        group = [change for change in report.changes if change.severity == severity]
-        if group:
-            lines.extend(("", severity.upper()))
-            lines.extend(f"  - {change.location}: {change.message}" for change in group)
-    return "\n".join(lines) + "\n"
 
 
 def render_evaluation_compatibility_report(
@@ -1289,15 +767,26 @@ def render_evaluation_compatibility_report(
     baseline_path: str,
 ) -> str:
     """Render a concise human-readable evaluation-policy report."""
+    return _render_report(
+        report,
+        baseline_path=baseline_path,
+        boundary="Evaluation",
+        subject="evaluation policy",
+    )
+
+
+def _render_report(
+    report: CompatibilityReport, *, baseline_path: str, boundary: str, subject: str
+) -> str:
     counts = ", ".join(
         f"{report.count(severity)} {severity}" for severity in _SEVERITIES
     )
     lines = [
-        f"Evaluation compatibility against {baseline_path}: {report.status}",
+        f"{boundary} compatibility against {baseline_path}: {report.status}",
         counts,
     ]
     if not report.changes:
-        lines.append("No evaluation policy changes found.")
+        lines.append(f"No {subject} changes found.")
         return "\n".join(lines) + "\n"
     for severity in _SEVERITIES:
         group = [change for change in report.changes if change.severity == severity]
@@ -1336,43 +825,3 @@ def _document(value: object, *, label: str) -> JsonObject:
                     "must be an object"
                 )
     return document
-
-
-def _evaluations_by_name(document: JsonObject) -> dict[str, JsonObject]:
-    return {
-        cast(str, declared["name"]): declared
-        for value in cast(Sequence[object], document["evaluations"])
-        if (declared := as_object(value))
-    }
-
-
-def _evaluation_metrics(declared: JsonObject) -> dict[str, JsonObject]:
-    return {
-        cast(str, metric["name"]): metric
-        for value in cast(Sequence[object], declared["metrics"])
-        if (metric := as_object(value))
-    }
-
-
-def _tools_by_name(document: JsonObject) -> dict[str, JsonObject]:
-    return {
-        cast(str, tool["name"]): tool
-        for value in cast(Sequence[object], document["tools"])
-        if (tool := as_object(value))
-    }
-
-
-def _jobs_by_name(document: JsonObject) -> dict[str, JsonObject]:
-    return {
-        cast(str, job["name"]): job
-        for value in cast(Sequence[object], document["jobs"])
-        if (job := as_object(value))
-    }
-
-
-def _tool_errors(tool: JsonObject) -> dict[str, JsonObject]:
-    return {
-        cast(str, error["code"]): error
-        for value in cast(Sequence[object], tool["errors"])
-        if (error := as_object(value))
-    }

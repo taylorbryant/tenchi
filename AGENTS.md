@@ -115,8 +115,9 @@ conversation history. Apply these defaults to implementation and review:
     Tenchi-generated OpenAPI documents, job-message manifests, application-tool
     manifests, and evaluation-policy manifests.
   - `_schema_compatibility.py` — directional JSON Schema comparison and shared
-    JSON helpers. `_compatibility_http.py` inspects OpenAPI operations and
-    `_manifest_validation.py` checks job, tool, and evaluation manifest shape.
+    JSON helpers. `_compatibility_http.py` inspects OpenAPI operations.
+    `_manifest_validation.py` checks job, tool, and evaluation manifest shape
+    before `_compatibility_manifests.py` compares their named entries.
   - `snapshots.py` — canonical OpenAPI, job-message, application-tool, and
     evaluation-policy snapshot rendering and readable drift diagnostics used
     by the CLI.
