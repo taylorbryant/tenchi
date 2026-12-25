@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import cast
 
-from ._schema_compatibility import JsonObject, as_object
-from .contracts import (
-    _schema_json_types,  # pyright: ignore[reportPrivateUsage]
-    _schema_requires_non_empty_string,  # pyright: ignore[reportPrivateUsage]
+from ._http_parameters import schema_json_types as _schema_json_types
+from ._http_parameters import (
+    schema_requires_non_empty_string as _schema_requires_non_empty_string,
 )
+from ._schema_compatibility import JsonObject, as_object
 from .errors import ERROR_SOURCE_HEADER as _ERROR_SOURCE_HEADER
 from .errors import internal_server_error as _internal_server_error
 

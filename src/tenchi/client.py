@@ -48,6 +48,8 @@ from ._client_validation import (
     type_name,
     validate_parameter_round_trip,
 )
+from ._http_parameters import PATH_PARAMETER as _PATH_PARAMETER
+from ._http_parameters import response_header_fields as _response_header_fields
 from ._media_types import (
     MediaTypeError,
     is_json_media_type,
@@ -57,11 +59,9 @@ from ._media_types import (
 )
 from ._request_numbers import check_finite, check_json_numbers
 from .contracts import (
-    _PATH_PARAMETER,  # pyright: ignore[reportPrivateUsage]
     Contract,
     ResponseHeadersT,
     ResponseT,
-    _response_header_fields,  # pyright: ignore[reportPrivateUsage]
 )
 from .errors import (
     ERROR_SOURCE_HEADER as _ERROR_SOURCE_HEADER,

@@ -10,6 +10,10 @@ from jsonschema.protocols import Validator
 from pydantic import TypeAdapter
 from starlette.responses import Response
 
+from ._http_parameters import (
+    render_response_header_value as _render_response_header_value,
+)
+from ._http_parameters import response_header_fields as _response_header_fields
 from ._media_types import (
     is_json_media_type,
     is_text_media_type,
@@ -17,10 +21,6 @@ from ._media_types import (
     text_charset,
 )
 from ._server_bindings import BoundRoute
-from .contracts import (
-    _render_response_header_value,  # pyright: ignore[reportPrivateUsage]
-    _response_header_fields,  # pyright: ignore[reportPrivateUsage]
-)
 from .errors import (
     ERROR_SOURCE_HEADER,
     REQUEST_ID_HEADER,

@@ -71,7 +71,8 @@ conversation history. Apply these defaults to implementation and review:
   keep this file's product summary aligned with it when the direction changes.
 - `src/tenchi/` is the framework package. One module per responsibility:
   - `contracts.py` — contract declarations (pure data; validation happens
-    in consumers via `TypeAdapter`).
+    in consumers via `TypeAdapter`). `_http_parameters.py` owns shared parameter
+    schema inspection and header rendering for routes, OpenAPI, and HTTP I/O.
   - `pagination.py` — `Page[Item]`, `PageQuery`, and `page()`.
   - `health.py` — `health_route()` and the `UNHEALTHY` error definition.
   - `idempotency.py` — canonical input fingerprints, durable store transitions,

@@ -9,16 +9,18 @@ from typing import Any, cast
 from jsonschema.protocols import Validator
 from pydantic import TypeAdapter
 
+from ._http_parameters import (
+    query_parameter_is_sequence as _query_parameter_is_sequence,
+)
+from ._http_parameters import request_parameter_fields as _request_parameter_fields
+from ._http_parameters import resolve_object_schema as _object_schema
+from ._http_parameters import response_header_fields as _response_header_fields
+from ._http_parameters import (
+    validate_idempotency_key_header as _validate_idempotency_key_header,
+)
 from ._media_types import is_json_media_type
 from ._response_validation import response_schema_validator, validate_response_aliases
-from .contracts import (
-    Contract,
-    _object_schema,  # pyright: ignore[reportPrivateUsage]
-    _query_parameter_is_sequence,  # pyright: ignore[reportPrivateUsage]
-    _request_parameter_fields,  # pyright: ignore[reportPrivateUsage]
-    _response_header_fields,  # pyright: ignore[reportPrivateUsage]
-    _validate_idempotency_key_header,  # pyright: ignore[reportPrivateUsage]
-)
+from .contracts import Contract
 from .errors import ConfigurationError
 from .responses import ResponseDef
 from .routes import Route
