@@ -1,84 +1,261 @@
 @import "tailwindcss";
-
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-bg: #ffffff;
-  --color-surface: #f7faf8;
-  --color-surface-muted: #ecfdf5;
-  --color-ink: #102018;
-  --color-ink-light: #4b5f55;
-  --color-ink-muted: #84978d;
-  --color-border: rgb(16 32 24 / 0.11);
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --color-bg: #fff;
+  --color-ink: #181d1c;
+  --color-ink-light: #464e4b;
+  --color-ink-muted: #646d69;
+  --color-surface: #f6f8f7;
+  --color-border: rgb(17 43 34 / 11%);
+  --color-accent: #007354;
   --color-brand: #047857;
-  --color-accent: #047857;
-  --color-accent-strong: #065f46;
-  --color-code-bg: #e5eee9;
-  --font-sans:
-    "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono:
-    "SFMono-Regular", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --color-surface-muted: #ecf7f2;
 }
-
 html {
   color-scheme: light;
-  scroll-behavior: smooth;
+  scroll-padding-top: 6rem;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
 }
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-}
-
 html.dark {
   color-scheme: dark;
-  --color-bg: #08110d;
-  --color-surface: #0e1a14;
-  --color-surface-muted: #123524;
-  --color-ink: #f1f5f3;
-  --color-ink-light: #c4d0ca;
-  --color-ink-muted: #718079;
-  --color-border: rgb(167 243 208 / 0.16);
-  --color-brand: #10b981;
-  --color-accent: #34d399;
-  --color-accent-strong: #6ee7b7;
-  --color-code-bg: #16271f;
+  --color-bg: #111514;
+  --color-ink: #f3f6f4;
+  --color-ink-light: #c6cfcb;
+  --color-ink-muted: #a6b3ae;
+  --color-surface: #1c2320;
+  --color-border: rgb(225 255 240 / 13%);
+  --color-accent: #6ddfb5;
+  --color-brand: #5ad3a5;
+  --color-surface-muted: #19362a;
 }
-
-body {
-  min-height: 100vh;
+body:has(dialog[open]) {
+  overflow: hidden;
 }
-
-code:not(pre code) {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 19%, transparent);
 }
-
 :focus-visible {
   outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
-
-/* The search row owns the visible focus ring for its full-width input. */
-.search-dialog-input:focus-visible {
+.search-dialog-input:focus-visible,
+main:focus {
   outline: none;
 }
 
-html.dark .shiki,
-html.dark .shiki span {
-  /* biome-ignore lint/complexity/noImportantStyles: overrides Shiki's inline light-theme values */
-  color: var(--shiki-dark) !important;
-  /* biome-ignore lint/complexity/noImportantStyles: overrides Shiki's inline light-theme values */
-  background-color: var(--shiki-dark-bg) !important;
-  /* biome-ignore lint/complexity/noImportantStyles: overrides Shiki's inline light-theme values */
-  font-style: var(--shiki-dark-font-style) !important;
-  /* biome-ignore lint/complexity/noImportantStyles: overrides Shiki's inline light-theme values */
-  font-weight: var(--shiki-dark-font-weight) !important;
-  /* biome-ignore lint/complexity/noImportantStyles: overrides Shiki's inline light-theme values */
-  text-decoration: var(--shiki-dark-text-decoration) !important;
+@utility frame {
+  @apply mx-auto w-full max-w-3xl px-5 sm:px-8 lg:max-w-[68rem] lg:px-10;
+}
+@utility icon-button {
+  @apply relative flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-surface-muted hover:text-ink;
+  @media (pointer: coarse) {
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -6px;
+    }
+  }
+}
+button,
+summary {
+  cursor: pointer;
+}
+.nav-label {
+  @apply mb-1.5 px-3 font-semibold text-ink;
+}
+.nav-row {
+  @apply flex min-h-11 items-center gap-1 rounded-lg px-3 py-2 text-ink-light hover:bg-surface hover:text-ink sm:min-h-9 sm:py-1.5;
+  &[aria-current] {
+    @apply bg-surface-muted text-accent;
+  }
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+.prose {
+  color: var(--color-ink-light);
+  font-size: var(--text-base);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  & > * + *,
+  & details > * + * {
+    margin-top: 1rem;
+  }
+  & :is(h1, h2, h3, h4, h5, h6, strong, dt, th, summary) {
+    color: var(--color-ink);
+    font-weight: var(--font-weight-semibold);
+  }
+  & :is(h1, h2, h3, h4, h5, h6, p) {
+    text-wrap: pretty;
+  }
+  & h1 {
+    @apply text-3xl tracking-tight sm:text-4xl;
+  }
+  & h1 + p {
+    @apply mt-3 text-lg text-ink-light;
+  }
+  & h2 {
+    @apply mt-10 text-2xl tracking-tight;
+  }
+  & h3 {
+    @apply mt-7 text-lg tracking-tight;
+  }
+  & :is(h2, h3) + * {
+    margin-top: 0.65rem;
+  }
+  & :is(h2, h3) a {
+    color: inherit;
+    text-decoration: none;
+  }
+  & :is(h2, h3) a:hover {
+    color: var(--color-accent);
+  }
+  & a {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 36%, transparent);
+    text-underline-offset: 0.2em;
+  }
+  & a:hover {
+    text-decoration-color: currentColor;
+  }
+  & ul,
+  & ol {
+    padding-left: 1.3em;
+    list-style: disc;
+  }
+  & ol {
+    list-style: decimal;
+  }
+  & li + li {
+    margin-top: 0.45rem;
+  }
+  & li::marker {
+    color: var(--color-ink-muted);
+  }
+  & img {
+    height: auto;
+    border-radius: min(1vw, 12px);
+  }
+  & hr {
+    margin-block: 2rem;
+    border-color: var(--color-border);
+  }
+  & blockquote {
+    padding-left: 1rem;
+    border-left: 2px solid var(--color-accent);
+  }
+  & summary {
+    font-weight: var(--font-weight-medium);
+  }
+  & summary::marker {
+    color: var(--color-ink-muted);
+    font-size: 0.8em;
+  }
+  & details {
+    border-top: 1px solid var(--color-border);
+    padding-top: 0.8rem;
+  }
+
+  & :not(pre) > code {
+    background: var(--color-surface);
+    padding: 0.14em 0.32em;
+    border-radius: 0.3rem;
+    font-size: 0.875em;
+    color: var(--color-ink);
+  }
+  & a code {
+    color: inherit;
+  }
+  & pre {
+    border-radius: inherit;
+    @apply mr-11 overflow-x-auto py-4 pl-5 pr-2 text-sm/6;
+    tab-size: 4;
+  }
+  & [data-code-block] {
+    margin-block: 1.15rem;
+  }
+  & details[open] summary {
+    color: var(--color-accent);
+  }
+  & pre code {
+    font: inherit;
+  }
+  & .shiki,
+  & .shiki span {
+    @variant dark {
+      /* biome-ignore lint/complexity/noImportantStyles: Shiki emits light-theme colors inline */
+      color: var(--shiki-dark) !important;
+      /* biome-ignore lint/complexity/noImportantStyles: Shiki emits light-theme styles inline */
+      background-color: var(--shiki-dark-bg, transparent) !important;
+    }
+  }
+  & table {
+    @apply w-full text-left text-base sm:text-sm/6;
+  }
+  & th {
+    white-space: nowrap;
+  }
+  & th,
+  & td {
+    padding: 0.7rem 0.8rem 0.7rem 0;
+    vertical-align: top;
+    border-bottom: 1px solid var(--color-border);
+  }
+  & th:last-child,
+  & td:last-child {
+    padding-right: 0;
+  }
+  & tr > :first-child {
+    color: var(--color-ink);
+    min-width: 7rem;
+  }
+  & tbody tr:last-child td {
+    border-bottom: none;
+  }
+  & td code {
+    background: none;
+    padding: 0;
+    font-size: 0.94em;
+  }
+}
+.prose[data-home] {
+  & h1 {
+    @apply text-4xl tracking-tight sm:text-5xl;
+  }
+  & h1 + p {
+    @apply mt-4 text-lg/7;
+  }
+  & .landscape {
+    position: absolute;
+    right: 0;
+    top: -0.25rem;
+    width: 38%;
+    margin: 0;
+    pointer-events: none;
+  }
+  @media (width >= 40rem) {
+    & h1 + p {
+      padding-right: 41%;
+      margin-bottom: 3.25rem;
+    }
+  }
+  @media (width < 40rem) {
+    & .landscape {
+      width: 8.75rem;
+      top: -1rem;
+    }
+    & h1 + p {
+      margin-top: 1.625rem;
+    }
+  }
+  @media (width < 23rem) {
+    & .landscape {
+      width: 7rem;
+      top: -0.4rem;
+    }
+  }
 }

@@ -1,109 +1,32 @@
-# How Tenchi works
+# Core concepts
 
-Tenchi has one architecture: typed contracts at the boundary, plain use cases
-at the center, and explicit dependency wiring around them. Five pieces are
-enough to serve an HTTP API. Optional capabilities reuse this structure as you
-add other callers, operational checks, or AI behavior.
+Follow `POST /todos` from an HTTP request to a saved record in the [starter app](/getting-started).
 
-## Contract
+## Describe the request
 
-A frozen declaration of one HTTP operation: method, path, validated inputs,
-successful responses, and the application errors callers may observe. A
-contract contains no handler logic.
+In `app/features/todos/`, `schemas.py` defines `CreateTodo` and `Todo`. The **contract** in `contracts.py` uses those types to describe the body a caller sends and the result it gets back.
 
-## Route
+## Run the function
 
-A binding between a contract and a use case. `route()` inspects the use-case
-signature immediately, so a mismatched parameter name or annotation fails while
-the application is composed rather than on the first request.
+A **route** in `routes.py` pairs the contract with a **use case**. Tenchi checks the signature when you bind it and validates the request before calling it.
 
-## Use case
-
-A plain async function that implements one application action. Its parameters
-are named boundary values such as `request`, `params`, `query`, `headers`, and
-`context`. It never receives a Starlette request, so you can call it directly
-from tests and scripts. Jobs, tasks, tools, and `execute()` supply `request`
-and `context`; a function that also needs `params`, `query`, or `headers`
-requires an [input adapter](/execution#adapt-http-inputs) for those callers.
-
-## Port and adapter
-
-A port is an interface the application needs, declared with `typing.Protocol`.
-The feature owns the port; infrastructure supplies an adapter that implements
-it. A SQL repository and a memory test double are both adapters for the same
-port, so the application stays independent of any database driver, HTTP SDK,
-cache, or queue.
-
-## Context
-
-A frozen dataclass carrying the dependencies and verified identity available
-to a use case. The application constructs it explicitly at the server
-composition root. Tenchi has no service locator or dependency-injection
-container.
-
-## Boundary flow
-
-```text
-HTTP request
-  -> route match
-  -> request id and context factory / request scope
-  -> boundary hooks
-  -> size, media-type, and Pydantic input validation
-  -> plain use case
-  -> response presenter and header projector
-  -> Pydantic response validation
-  -> HTTP response
+```python
+async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
+    return await context.todos.create(title=request.title)
 ```
 
-The typed client runs the complementary checks: it serializes inputs from the
-same contract and validates the status, media type, body, headers, and declared
-application errors returned by a server.
+## Save the result
 
-## Optional extensions
+The **context** supplies `todos`. Its type, `TodoRepository`, is a **port** that describes what the function can ask storage to do.
 
-None of the following is required to define and serve an HTTP API. Each one
-gives an existing use case another entrypoint or another rule, and each has
-its own guide.
+An **adapter** implements the port. The server supplies SQLite. Tests supply an in-memory repository. The function stays the same.
 
-- A **hook** runs at the HTTP boundary before input validation. It can
-  authenticate a request and return an enriched context. See
-  [authentication](/authentication).
-- A **policy** is a pure function that answers an authorization question
-  inside a use case. See [authentication](/authentication).
-- A **task** gives a use case a stable name for backfills, repairs, and
-  maintenance commands. See [operational tasks](/tasks).
-- A **job** is a durable, validated message bound to a consumer use case. See
-  [background jobs](/jobs).
-- A **tool** exposes a use case to machine callers with a stable name, typed
-  input and output, and safety annotations. See [application tools](/tools).
-- An **evaluation** is a typed, thresholded suite that gates AI-powered
-  behavior. See [AI evaluations](/evaluations).
+Tenchi validates the ordinary JSON response before the starter commits the transaction. A failed response check rolls back the write.
 
-## Development workflow
+## Find the files
 
-The same small application model gives people and agents predictable
-places to read and edit. Development tools connect those source files to
-reviewable evidence:
+```shell
+uv run tenchi map --feature todos
+```
 
-- `tenchi map` identifies features, declarations, and their relationships.
-- Generator previews show the files and explicit wiring a change needs.
-- `tenchi check` runs project checks, including tests and snapshot drift.
-- `tenchi verify` compares the finished tree with a historical commit and
-  records the checks, architecture, and required compatibility evidence.
-
-Generated applications include instructions, an MCP configuration for agents,
-and a verification policy. Use the [development workflow](/agents) through
-the CLI or agent MCP.
-
-Passing checks establish only the evidence they collected. The developer
-still reviews business behavior and test assertions; [change plans](/change-plans#what-the-receipt-proves)
-add structural and test-execution evidence with explicit limits.
-
-## The key tradeoff
-
-Tenchi asks for more structure than a one-file microframework example. In
-return, the contract connects validation, client behavior, OpenAPI, and
-compatibility review, while explicit source structure helps people and agents
-find the affected behavior. Judge that structure by the decisions it removes
-and the clarity of a real change. The number of files alone does not tell you
-how difficult the application will be to maintain.
+Use the paths in the map to find the [contract](/contracts), [repository](/application) and [tests](/testing).

@@ -1,20 +1,15 @@
-import { Callout } from "@/components/callout";
+# Evaluations
 
-# Gate AI behavior with evaluations
+Measure a use case against named examples. Keep model calls separate from routine project checks.
 
-Application evaluations turn model behavior into an explicit release decision.
-You declare typed cases, normalized metrics, minimum passing averages, and
-optional token and cost budgets. Tenchi validates the declarations, runs each
-case with your application lifecycle and context, and returns a payload-safe
-pass/fail report.
+## Define one testable expectation
 
-Tenchi does not choose a model provider, prompt format, judge, agent loop, or
-dataset store. Put those choices behind application-owned ports so the same
-evaluation can compare providers or model versions.
+Score a refund answer `1` if it includes “30 days” and `0` otherwise. The threshold applies to the **average score** across cases. At `0.9`, nine hits out of ten pass. The 20-second timeout applies to each case.
 
-## Declare typed cases and metrics
+Use the [support feature’s answer generator](/ai#call-a-provider). Add `answers: AnswerGenerator` to `AppContext` and supply the adapter in `create_context`.
 
-Keep an evaluation with the feature whose behavior it measures:
+<details id="case-evaluator-and-metric-in-app-features-support-evaluations-py">
+<summary>Case, evaluator and metric in app/features/support/evaluations.py</summary>
 
 ```python
 # app/features/support/evaluations.py
@@ -87,65 +82,10 @@ answer_quality = evaluation(
 evaluations = evaluation_group(answer_quality)
 ```
 
-`evaluation()` checks the evaluator's signature when its module imports. Naming
-and value rules are listed under [Constraints](#constraints).
+</details>
 
-The context annotation may be a feature-owned `Protocol`. This keeps the
-evaluation independent of server composition while allowing the concrete
-`AppContext` to satisfy the same shape at runtime.
-
-## Return scores, not generated payloads
-
-`evaluation_result()` accepts only declared scores and optional usage:
-
-```python
-return evaluation_result(
-    scores={
-        "required_fact_present": required_fact_present,
-        "citation_quality": citation_quality,
-    },
-    tokens=usage.input_tokens + usage.output_tokens,
-    cost_usd=usage.cost_usd,
-)
-```
-
-Do not put prompts, retrieved documents, model output, user data, or exception
-text in score names, case names, metric descriptions, or evaluation
-descriptions. Those declaration fields, and the case JSON Schema, are visible
-through discovery.
-
-Run-specific reports contain:
-
-- evaluation and case names;
-- completed, failed, timed-out, and skipped statuses;
-- normalized scores and metric averages;
-- declared thresholds;
-- token and cost totals when reported;
-- stable failure codes and durations.
-
-Reports never contain case inputs, prompts, model outputs, context values, or
-exception messages.
-
-Name each metric after the property its scorer actually proves. A substring
-check can establish that a required phrase is present; it cannot establish that
-every generated claim is grounded in supplied evidence. Use a stronger name
-such as `groundedness` only when the evaluator verifies that stronger property.
-
-<Callout type="warning" title="Your provider and logs remain application-owned">
-  The CLI and agent MCP server discard direct standard output and
-  standard error from evaluation code. They cannot redact handlers that send
-  data directly to files, telemetry, or a provider dashboard. Configure those
-  systems separately and never log prompts or model output unless your data
-  policy permits it.
-</Callout>
-
-## Compose the runner
-
-Combine feature groups at the server composition root. The example below uses
-the generated application's `DATABASE_PATH` and resource factories. First add
-the support feature above and supply its `answers: AnswerGenerator` port from
-your context factory, following [context and adapter wiring](/application).
-The generated todos context alone does not provide that port.
+<details id="runner-in-app-server-evaluations-py">
+<summary>Runner in app/server/evaluations.py</summary>
 
 ```python
 # app/server/evaluations.py
@@ -163,184 +103,37 @@ runner = create_evaluation_runner(
 )
 ```
 
-One lifespan surrounds the complete run. Each case receives a separate scoped
-context, so database transactions and other request-scoped resources still
-commit, roll back, and close normally. Cancellation propagates through the
-evaluator, context, and lifespan.
+</details>
 
-Cases run in declaration order with bounded concurrency. Reports retain that
-order even when cases finish out of order. Evaluations themselves run
-sequentially so each suite has an independent budget.
+## Run the evaluation
 
-## Set thresholds, timeouts, and budgets
+List registered evaluations, case counts and metrics.
 
-An evaluation passes only when:
+```shell
+uv run tenchi eval list
+```
 
-- every case completes;
-- every metric's average meets its threshold; and
-- every declared usage budget is known and remains within its limit.
+Run the suite when you’re ready to use the configured provider.
 
-The declaration timeout applies to each case.
+```shell
+uv run tenchi eval run support.answer_quality --json
+```
 
-When you declare `max_tokens` or `max_cost_usd`, every completed measurement
-must report the corresponding usage. Missing usage, a failed case, or a timed
-out case leaves the budget unverified and stops later batches. Cases that were
-already running may finish together, so a concurrent batch can exceed the
-declared budget. Use `concurrency=1` when the budget must stop after each
-individual case.
+Look for failing metrics, timeouts and budget status. A budget is `unverified` when required usage data is missing. A measured overrun is `exceeded`. These limits cannot prevent the cost of a call already in flight.
 
-Budget outcomes report `passed`, `exceeded`, or `unverified`. Later cases use
-`EVALUATION_BUDGET_EXCEEDED` only when measured usage crossed a limit and
-`EVALUATION_BUDGET_UNVERIFIED` when the runner could not establish usage.
-Cost totals are compared using exact decimal arithmetic, so a declared limit is
-not crossed merely because of binary floating-point summation.
+## Save the policy
 
-Budgets are gates, not provider-side spending limits. Configure provider
-quotas and request limits separately.
+Set `evaluations = true` under `[verify]` in `tenchi.toml`. For an existing snapshot, review the diff first.
 
-## Protect the gate itself
+```shell
+uv run tenchi eval snapshot --diff evaluations.json
+```
 
-Commit an evaluation-policy snapshot, which contains no case inputs, so a
-source change cannot
-silently weaken the release gate:
+Write the first or reviewed snapshot and check it.
 
 ```shell
 uv run tenchi eval snapshot --write evaluations.json
 uv run tenchi eval snapshot --check evaluations.json
 ```
 
-The snapshot includes evaluation names, case names in execution order, the case
-JSON Schema, metric names and thresholds, suite kind, per-case timeout, and
-token or cost budgets. It never includes case inputs and creating it never
-invokes an evaluator. `tenchi check` performs the exact snapshot check once
-`app/server/evaluations.py` exists; declare `evaluations = true` under
-`[verify]` in `tenchi.toml` in the same change so `tenchi verify` enforces the
-historical comparison. Starting in 0.21, `check` also reports a missing
-evaluations entry in that file.
-
-Review policy changes before replacing the snapshot:
-
-```shell
-uv run tenchi eval snapshot --diff evaluations.json
-uv run tenchi eval snapshot \
-  --diff-ref origin/main \
-  --snapshot evaluations.json \
-  --diff-format json
-```
-
-The compatibility report treats a stronger threshold, smaller timeout or
-budget, and a newly added case or metric as additive. It fails for removed
-evaluations, cases, or metrics; lower thresholds; larger or removed budgets;
-larger timeouts; and changes from deterministic scoring to model scoring. Case
-reordering, case schema changes, and unrecognized policy fields require review.
-
-A missing snapshot at `--diff-ref` fails closed. During first adoption only,
-authorize the absence explicitly and inspect the reported provenance:
-
-```shell
-uv run tenchi eval snapshot \
-  --diff-ref origin/main \
-  --snapshot evaluations.json \
-  --allow-missing-baseline \
-  --diff-format json
-```
-
-The result records an `evaluation manifest baseline` metadata change. Do not
-use this override for a renamed or mistyped snapshot path. `tenchi verify`
-needs no override when `app/server/evaluations.py` itself did not exist at the
-baseline.
-
-Case names are the stable identity in this manifest. Changing a case's input
-while keeping its name does not change the snapshot. Review case
-data in source control and rename the case when the scenario's meaning changes.
-
-## Run the gate
-
-Discover evaluations without running them:
-
-```shell
-uv run tenchi eval list
-uv run tenchi eval list --json
-```
-
-Run every registered evaluation or select one stable name:
-
-```shell
-uv run tenchi eval run
-uv run tenchi eval run support.answer_quality
-uv run tenchi eval run support.answer_quality \
-  --concurrency 2 \
-  --timeout 15 \
-  --json
-```
-
-The default target is `app.server.evaluations:runner`. Override it with
-`--evaluations module:attribute`.
-
-The command exits zero only when every selected evaluation passes. Evaluation
-execution stays separate from `tenchi check` and `tenchi verify`: those commands
-verify the declared policy without contacting providers, while `eval run` may
-be nondeterministic, depend on external services, and incur cost. Run it in a
-deployment workflow that has the intended provider credentials and an explicit
-budget.
-
-## Let an agent inspect or run evaluations
-
-The agent MCP server always exposes `evaluation_list` and
-`evaluation_diff`. Discovery returns case
-names and schemas, metric thresholds, timeouts, and budgets without running a
-provider or exposing case inputs. The diff tool compares the same manifest
-used by the CLI and never runs an evaluator.
-
-`evaluation_run` is disabled by default because it can call external systems
-and spend money. Enable it only for a trusted MCP process:
-
-```shell
-uv run tenchi mcp --allow-evaluation-runs
-```
-
-MCP execution uses the same runner and result model as the CLI. Application
-MCP tools created with `create_tool_mcp_server()` are a separate boundary; they
-do not expose evaluation execution.
-
-## Choose cases that make failures actionable
-
-Use stable, reviewable cases for behaviors that matter to users:
-
-- required facts and prohibited claims;
-- tool-selection or routing decisions;
-- structured-output validity;
-- retrieval relevance;
-- refusal and authorization boundaries;
-- latency, token, and cost expectations.
-
-Start with deterministic scorers where an exact rule exists. Use model judges
-only for qualities that cannot be expressed reliably as code, and calibrate
-their thresholds against examples a person has reviewed. Keep provider
-requests idempotent or isolated when retries could incur duplicate cost.
-
-`tenchi map` includes evaluation nodes with source locations, registration
-state, suite kind, case count, metrics, timeout, and budgets. This gives agents
-and reviewers one architecture view of both AI-facing tools and the gates
-that protect their behavior.
-
-## Constraints
-
-- Case and evaluation names use dotted `snake_case`. Metric names use
-  `snake_case`.
-- Every score is a finite number from `0` to `1`.
-- The evaluator must be an async function with exactly annotated `case` and
-  `context` parameters that returns `EvaluationMeasurement`.
-- The case JSON Schema is visible through discovery, including the field
-  titles, descriptions, defaults, and examples Pydantic produces. Tenchi
-  canonicalizes and validates that schema when the evaluation is declared, so
-  its metadata must be portable, standards-compliant JSON and must not contain
-  sensitive values.
-- Token counts use JSON's interoperable integer range. `tokens` must be between
-  `0` and `MAX_EVALUATION_TOKENS` (`9_007_199_254_740_991`), and `max_tokens`
-  between `1` and that limit. Values outside the range are rejected before they
-  reach CLI or MCP output.
-- `tenchi eval run --timeout` may shorten a declared case timeout but never
-  extend it.
-- When `max_tokens` or `max_cost_usd` is declared, every completed measurement
-  must report the corresponding usage, or the budget is unverified.
+The snapshot records names, schemas, thresholds and budgets. Inputs and provider outputs stay out of it. `verify` checks policy changes without running evaluators. Review changes to the case data in source too.

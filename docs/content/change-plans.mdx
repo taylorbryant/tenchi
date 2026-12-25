@@ -1,23 +1,10 @@
-import { Callout } from "@/components/callout";
+# Change plans
 
-# Verify a generated change
-
-A change plan connects a contract-driven generator request to the final
-`tenchi verify` receipt. Use one to check that a generated use case has the
-intended signature and route binding, its incomplete markers are gone, and
-its planned test executed successfully. Review behavior and assertions
-separately; the plan cannot establish that the implementation satisfies a
-business requirement.
-
-Change-plan version 2 supports use cases generated with `--from-contract`.
-Plans are JSON files with a content-derived `plan_id`, the Git baseline, the
-contract and use-case identities, generated paths, one exact pytest target, and
-a fixed set of completion conditions.
+Record the files, signature and test you expect a generator to create. Use the plan to check the finished change.
 
 ## Preview the generation
 
-Start from a committed baseline, then preview the files and boundary Tenchi
-would generate:
+This example assumes a committed project and a new `create_project_contract` in `app/features/projects/contracts.py`. The use case and test must not exist yet.
 
 ```shell
 uv run tenchi make use-case projects create_project \
@@ -25,12 +12,9 @@ uv run tenchi make use-case projects create_project \
   --dry-run --json
 ```
 
-The preview does not write application files. Review its derived signature and
-planned paths before accepting the generation.
+## Save the plan
 
-## Create the files and plan together
-
-Run the generator without `--dry-run` and provide a project-relative plan path:
+Use a Git ref from before the change. Add `--dry-run` to preview the plan without writing files.
 
 ```shell
 uv run tenchi make use-case projects create_project \
@@ -40,39 +24,28 @@ uv run tenchi make use-case projects create_project \
   --json
 ```
 
-Tenchi resolves `origin/main` to a baseline commit before writing anything.
-The generated use-case file, failing test, and plan are created as one
-filesystem operation; if any write fails, Tenchi removes the files created by
-that operation.
+Keep the returned `plan_id` with your task, outside the edited files.
 
-The JSON result contains the complete plan, its destination, and a `plan_id`
-such as `sha256:…`. Keep that ID in the task description, review record, or
-orchestrator state. Any plan-content change produces a different ID, and the
-final verification receipt reports the ID it actually checked.
+## Finish the code
 
-<Callout type="note" title="Dry runs remain read-only">
-  Combining `--plan PATH` with `--dry-run` includes the prospective plan and
-  path in the result but writes neither the generated files nor the plan.
-</Callout>
+Implement the function and replace the failing test. Remove both `# tenchi: incomplete` markers. Keep the test name and call the imported use case directly.
 
-## Implement the behavior
-
-Replace the generated `NotImplementedError` and failing test. Remove both
-`# tenchi: incomplete` markers only after the behavior and its direct test are
-implemented. Keep the generated test function name—`test_create_project` in
-this example—because the plan binds completion evidence to that exact pytest
-target. Bind the contract and use case explicitly in the feature's `routes.py`;
-the generator does not rewrite composition modules.
-
-Run the normal validation loop while working:
+Bind the route in the feature’s `routes.py` and include its group in `app.server.routes:api_routes`. Review the [OpenAPI changes](/openapi) against the saved snapshot.
 
 ```shell
+uv run tenchi openapi --diff openapi.json
+```
+
+Once you accept the changes, update the snapshot so the tests and `check` compare against the new API.
+
+```shell
+uv run tenchi openapi --write openapi.json
 uv run tenchi check --json
 ```
 
 ## Verify the requested structure
 
-Copy the full commit from `baseline.commit` in the plan into `PLAN_BASE_SHA`:
+Use the original `baseline.commit` even if the branch has moved.
 
 ```shell
 PLAN_BASE_SHA="<commit from the plan's baseline.commit>"
@@ -82,103 +55,14 @@ uv run tenchi verify \
   --json
 ```
 
-Use that recorded commit even if `origin/main` has advanced since generation.
-Repeating the ref name works only while it still resolves to the plan's commit.
-
-The change-plan section passes only when:
-
-- the plan and verification resolve to the same baseline commit;
-- both generated files exist and contain no incomplete marker;
-- the exact contract and use case are registered, and the current contract still
-  produces the accepted use-case signature;
-- one registered route binds that contract and use case through exact
-  application-map evidence;
-- exactly one top-level test function matches the target, directly references
-  the imported use case, and neither the module nor function rebinds that
-  imported name;
-- the callable collected by pytest comes from that exact source definition, so
-  a decorator that replaces or wraps the function fails as ambiguous; and
-- pytest collects at least one invocation of that function, and every setup,
-  call, and teardown reports success. Skipped, expected-failure, unexpected
-  pass, deselected, failed, errored, uncollected, and ambiguous invocations all
-  fail the plan.
-
-Tenchi normally records this evidence during the pytest step of `tenchi check`.
-If the repository's current and historical verification policies both disable
-the general check stage, Tenchi runs only the planned pytest target so the plan
-cannot waive its own execution requirement.
-
-Tenchi reads the plan before running project-owned validation commands and
-again before returning the receipt. If a test or import mutates the plan during
-verification, the receipt fails.
-
-## What the receipt proves
-
-A passing plan proves that the generated structure was completed and that its
-planned test ran successfully in the project's own pytest process. It does not
-prove business correctness, and nothing outside the repository attests the
-run. The JSON receipt identifies this boundary as
-`provenance: "project_pytest_process"`.
-
-Project-owned `conftest.py` files, pytest plugins, fixtures, and imported test
-code run in that same interpreter. Code with permission to modify and execute
-the repository can therefore interfere with the evidence collector. Tenchi
-clears inherited `PYTEST_ADDOPTS`, `PYTEST_PLUGINS`, and `PYTHONPATH` so shell
-configuration cannot silently redirect the run, but it does not describe this
-in-process evidence as tamper-proof. When the code producer is untrusted, keep
-acceptance tests and the process that evaluates them outside the worktree the
-producer can edit.
-
-The receipt also does not prove that the test called the use case, that its
-assertions are strong enough, or that the implementation satisfies the product
-requirement. Review the use case, policy, ports, and test behavior as usual;
-`tenchi check` and the historical compatibility stages remain part of the same
-final receipt.
-
-Pytest marks such as `@pytest.mark.parametrize` remain suitable because they
-preserve the test function's source identity. A custom decorator that returns a
-different callable cannot provide plan-bound execution evidence.
-
-Plans created before schema version 2 are not accepted. Generate a new plan
-with the current Tenchi version before editing its files; do not hand-edit an
-older plan into the new shape.
-
-The plan file is repository-owned data, not a signed instruction. Tenchi
-validates its content-derived identity and refuses weakened completion
-conditions, but someone who can edit the repository can replace the whole
-plan and receive a new ID. Preserve the initially accepted `plan_id` outside
-the edited worktree when the exact requested intent needs independent review.
+Compare the reported ID with the saved ID. A missing binding, changed signature, ambiguous test definition or skipped test fails the plan. Every collected invocation must pass setup, execution and teardown.
 
 ## Verification terms
 
-These words keep one meaning across `tenchi verify`, change plans, and the
-agent guides.
+- **Baseline** means the Git commit before your change.
+- **Snapshot** means a saved description of an API, job, tool or evaluation policy.
+- **Receipt** means the verification result for the checked source and baseline.
 
-- **Baseline.** The Git commit that `--base-ref` resolves to. A ref such as
-  `origin/main` can move later, so the receipt records the commit and every
-  comparison uses that same historical state.
-- **Receipt.** The result of `tenchi verify`: one JSON object covering the
-  source digest, verification policy, checks, architecture, compatibility
-  reports, and any change plan. `tenchi check` produces a result; only `verify`
-  produces a receipt.
-- **Evidence.** What a `[verify]` stage in `tenchi.toml` requires, such as a
-  passing check or a compatible OpenAPI report. Each stage ends as `passed`,
-  `failed`, `skipped`, `not_configured`, or `not_verifiable`.
-- **Source digest.** A SHA-256 hash of the application tree, including
-  nonignored untracked files, captured before verification and rechecked after
-  every project-owned stage. Only project `.gitignore` rules exclude untracked
-  files. Source links must stay inside the application root.
-- **Plan ID.** The `sha256:…` identity of a change plan, derived from its
-  content. Any change to the plan produces a new ID.
-- **Payload-safe outcomes.** Runtime observer outcomes and evaluation reports
-  omit invocation inputs, generated outputs, and exception messages. Manifests
-  publish application-supplied schemas, descriptions, and other declaration
-  metadata; keep that metadata safe to share. Failed `check` steps retain
-  bounded command output, which is also included in `verify` reports. Tenchi
-  does not redact what your tests or validation commands print.
-- **Compatible.** A change preserves existing callers or the guarantees a
-  policy protects. Current inputs must accept historical valid inputs;
-  current outputs must remain understandable to existing consumers. Job
-  comparisons protect stored messages, while evaluation comparisons protect
-  the strength of the quality gate. These comparisons do not require the
-  documents to be identical.
+## What the receipt proves
+
+The receipt records structure and execution in the project’s own pytest process. Review the assertions yourself. Use independent acceptance tests when the submitted project cannot be trusted.

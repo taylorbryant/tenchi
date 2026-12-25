@@ -1,14 +1,10 @@
-import { Callout } from "@/components/callout";
+# Routes and server
 
-# Bind routes and compose the server
+Bind each contract to a function, group the routes and give Tenchi a factory for the request context.
 
-Routes bind contracts to use cases. The server composes routes with concrete
-dependencies and ASGI concerns.
+## Bind a function
 
-## Bind a route
-
-For the todos contract from [Declare an HTTP contract](/contracts), provide
-the `Location` header as well as the use case's response body:
+The [create contract](/contracts) promises a `Location` header. Use the returned todo to build it.
 
 ```python
 # app/features/todos/routes.py
@@ -32,149 +28,37 @@ routes = route_group(
 )
 ```
 
-`route()` checks the use-case signature immediately. A missing input, wrong
-parameter name, incompatible annotation, invalid header projector, or invalid
-presenter is a composition error.
+If binding fails, compare the function’s parameter names and annotations with the contract. Include `context` and a return annotation.
 
-If a contract does not declare `response_headers=`, the binding only needs
-`route(contract, use_case)`.
+## Build the application
 
-## Compose route groups
+In `app/server/routes.py`, combine feature groups into `api_routes`. Add [OpenAPI](/openapi) and health routes to the outer `routes` group.
 
-```python
-from tenchi.routes import route_group
-
-from app.features.notes.routes import routes as note_routes
-from app.features.todos.routes import routes as todo_routes
-
-
-api_routes = route_group(
-    todo_routes,
-    note_routes,
-    prefix="/api",
-)
-```
-
-Groups flatten to an immutable route collection. `errors=` declares an
-application error across the group. Prefixes and shared errors create
-composition, not hidden runtime behavior.
-
-## Create the ASGI application
+In `app/server/asgi.py`, the starter passes the database path from the application lifespan to each request.
 
 ```python
-import os
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
 from starlette.applications import Starlette
 from tenchi.server import create_app
 
-from app.infra.port_wiring import ensure_schema, open_todo_repository
-from app.server.context import AppContext
 from app.server.routes import routes
-
-DATABASE_PATH = os.environ.get("APP_DATABASE", "app.db")
+from app.server.runtime import DATABASE_PATH, create_context, create_lifespan
 
 
 def build_app(database_path: str = DATABASE_PATH) -> Starlette:
-    @asynccontextmanager
-    async def lifespan() -> AsyncIterator[str]:
-        await ensure_schema(database_path)
-        yield database_path
-
-    @asynccontextmanager
-    async def create_context(path: str) -> AsyncIterator[AppContext]:
-        async with open_todo_repository(path) as todos:
-            yield AppContext(todos=todos)
-
     return create_app(
         routes=routes,
         context_factory=create_context,
-        lifespan=lifespan,
+        lifespan=create_lifespan(database_path),
     )
 
 
 app = build_app()
 ```
 
-This matches the generated application's resource model. The lifespan prepares
-the database schema once at startup. Each request enters its own repository
-scope, which can commit on success, roll back on failure, and close before
-Tenchi finalizes the response. `app.server.routes:routes` composes the API,
-OpenAPI, Swagger UI, and health routes at the composition root.
+## Choose a lifetime
 
-`create_app()` returns a Starlette application. Route templates are checked
-during composition and matched by shape at runtime; the rules are listed under
-[Constraints](#constraints).
+Open shared pools in `lifespan`. Open a [transaction](/database) in the request context. If you omit `lifespan`, use a context factory that takes no arguments.
 
-## Lifespan and request scopes
+## Hooks, middleware and observers
 
-An async context manager can create process-scoped resources once:
-
-```python
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
-
-@asynccontextmanager
-async def lifespan() -> AsyncIterator[Database]:
-    database = await Database.connect()
-    try:
-        yield database
-    finally:
-        await database.close()
-
-
-def create_context(database: Database) -> AppContext:
-    return AppContext(todos=SqlTodoRepository(database))
-
-
-app = create_app(
-    routes=routes,
-    lifespan=lifespan,
-    context_factory=create_context,
-)
-```
-
-The context factory may return a context directly, await one, or return an
-async context manager. The final form creates request-scoped resources and
-guarantees cleanup before the response is finalized.
-
-## Hooks, middleware, and observers
-
-- `hooks=` run after route matching and context creation, before input
-  validation. They may return an enriched context and are the right boundary
-  for authentication.
-- `webhooks=` binds exact-body verifiers to contracts marked `webhook=True`.
-  Verifiers run after ordinary hooks and body size/media checks, but before
-  request parsing.
-- `middleware=` accepts ordinary Starlette `Middleware` values for CORS,
-  sessions, trusted hosts, compression, or app-specific ASGI behavior.
-- `observers=` receive immutable `RequestOutcome` values after a matched
-  request finalizes. Each outcome records its UTC `completed_at` before
-  observer delivery. Observer failures are logged and cannot change the
-  response.
-- `use_case_observers=` receive immutable `UseCaseOutcome` values after the
-  request scope closes, but only when the matched use case ran. The same
-  observer contract works with `execute()`; `completed_at` records when the
-  use-case call returned or raised, before later context cleanup.
-
-<Callout title="Configure middleware and deployment">
-  Configure Starlette middleware and your ASGI server directly at the
-  composition root. See [deployment](/deployment) for process and proxy settings.
-</Callout>
-
-## Constraints
-
-- `create_app()` rejects duplicate or equivalent route templates and invalid
-  context-factory shapes during composition.
-- Operations on one path shape must use the same path-parameter names.
-- Matching is independent of declaration order. Literal and constrained paths
-  take precedence over broader parameterized paths.
-- A `GET` contract handles `HEAD` automatically unless an explicit `HEAD`
-  contract matches.
-- Contract paths are exact. If `/todos` is declared, `/todos/` reaches the
-  structured framework 404 response instead of redirecting. Declare both
-  spellings only when the API intends to support both.
-- Observer failures are logged and cannot change the response or the use-case
-  result.
+Add [hooks](/authentication) for identity and [observers](/observability) to measure outcomes. Use Starlette middleware for work that wraps the whole ASGI request.

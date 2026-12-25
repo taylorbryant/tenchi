@@ -1,45 +1,10 @@
-import { Callout } from "@/components/callout";
-import { JourneyCard } from "@/components/journey-card";
-import { LogoMark } from "@/components/logo-mark";
+# Tenchi
 
-<div className="mb-5 flex items-center gap-3">
-  <LogoMark className="size-10 shrink-0" />
-  <h1 className="m-0 text-3xl font-semibold leading-none tracking-tight text-ink">Tenchi</h1>
-</div>
+A Python framework for building APIs with typed contracts and plain async functions.
 
-<div className="mb-5 text-xl font-medium leading-relaxed tracking-tight text-ink">
-  A contract-first Python framework for humans and agents.
-</div>
+## Start a project
 
-Build Python backends that you and your agent can understand, change,
-and verify. Tenchi keeps contracts at the boundary, behavior in plain async
-functions, and dependency wiring explicit. Its development tools help you
-inspect a feature, preview a change, and review the resulting evidence.
-
-## Choose a path
-
-<div className="my-6 grid gap-3 sm:grid-cols-3">
-  <JourneyCard
-    label="Start"
-    title="Build your first app"
-    description="Create an application, call its API, follow one request through the code, and make a behavior change."
-    href="/getting-started"
-  />
-  <JourneyCard
-    label="Learn"
-    title="Understand the model"
-    description="Learn how contracts, routes, use cases, ports, contexts, and adapters fit together."
-    href="/concepts"
-  />
-  <JourneyCard
-    label="Develop"
-    title="Make a reviewable change"
-    description="Inspect, preview, implement, and verify with the same workflow for people and agents."
-    href="/agents"
-  />
-</div>
-
-## Start with a running API
+You’ll need Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```shell
 uvx tenchi new my_app
@@ -48,79 +13,34 @@ uv sync
 uv run tenchi dev
 ```
 
-Call the generated todos API from another terminal:
+Open [localhost:8000/docs](http://127.0.0.1:8000/docs) to try the todos API. Then [make your first change](/getting-started).
+
+The starter includes `AGENTS.md` and [MCP configuration](/mcp). A [coding agent](/agents) can inspect the app, preview new files and run the same checks you do.
+
+## How it works
+
+A contract defines the request and response. A route connects it to the function that handles the request.
+
+```python
+from tenchi.contracts import contract
+from tenchi.routes import route
+
+hello = contract(method="GET", path="/hello", response=str)
+
+
+async def greet(context: object) -> str:
+    return "Hello, world!"
+
+
+hello_route = route(hello, greet)
+```
+
+Tenchi checks the function signature when you bind the route. The same contract drives request validation, [OpenAPI](/openapi) and the [Python client](/client).
+
+## Check a change
 
 ```shell
-curl -i \
-  -H 'content-type: application/json' \
-  -d '{"title":"Buy milk"}' \
-  http://127.0.0.1:8000/todos
+uv run tenchi check
 ```
 
-The generated application includes a working feature, SQLite persistence,
-direct use-case tests, HTTP tests, and Swagger UI at
-[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
-It also includes `AGENTS.md`, project-local MCP configuration, and a
-`tenchi.toml` verification policy for the development workflow.
-
-## One small application model
-
-```text
-validated input -> contract + route -> async use case -> app-owned port -> adapter
-```
-
-- A **contract** declares an HTTP operation and its validated data.
-- A **route** binds that contract to a plain async use case.
-- The **use case** owns behavior without depending on Starlette or a database
-  implementation.
-- An application-owned **context** supplies ports and verified identity.
-- **Adapters** implement those ports for SQLite, another database, an external
-  API, or a focused test.
-
-Tenchi checks the route and use-case signature when the application is
-composed. At runtime, it validates input before the use case and validates the
-result before the request scope commits.
-
-Read [How Tenchi works](/concepts) for the complete mental model or
-[Build a feature](/build-a-feature) to carry a new operation through
-persistence and tests.
-
-## Understand, change, and verify
-
-| Step | What you do |
-| --- | --- |
-| Understand | Run `tenchi map --feature <name>` and read the source and tests it identifies |
-| Specify | Declare inputs, outputs, and errors in the contract |
-| Preview | Use `tenchi make ... --dry-run` to review files and wiring steps |
-| Implement | Write the use case and meaningful tests; compose dependencies explicitly |
-| Check | Run `tenchi check` for formatting, lint, types, tests, architecture, and snapshot drift |
-| Review | Compare compatibility before accepting snapshots, then run `tenchi verify --base-ref <historical-ref>` and review its receipt with the diff |
-
-`verify` compares with a committed baseline from before the change. Its
-receipt reports the configured checks and compatibility evidence. A change
-plan can also verify generated structure and planned-test execution; neither
-result establishes business correctness or the quality of test assertions.
-
-Follow the [development workflow](/agents) directly or give it to an agent.
-Structured CLI results and the [agent MCP server](/mcp) expose the same
-inspection, preview, and verification operations without requiring a
-particular agent vendor. The [CLI reference](/cli) lists the commands.
-
-## Add capabilities when the application needs them
-
-The same use-case model supports more than HTTP, but those capabilities are
-optional:
-
-- [Build the core API](/contracts) with declared errors, authentication, pagination,
-  OpenAPI, and a typed Python client.
-- [Prepare for production](/production) with explicit transactions,
-  idempotency, retries, observability, preflight, and deployment decisions.
-- [Run behavior outside HTTP](/execution) from workers, jobs, tasks, scripts,
-  or application tools.
-- [Add AI capabilities](/ai) when the application needs model calls,
-  machine-facing tools, an application MCP endpoint, or evaluations.
-
-<Callout type="warning" title="Pre-1.0 software">
-  Minor releases can still change Tenchi's public API. Read [stability and
-  releases](/stability) before adopting it for a long-lived service.
-</Callout>
+Run this after each change to check formatting, types, tests, project structure and saved API snapshots.

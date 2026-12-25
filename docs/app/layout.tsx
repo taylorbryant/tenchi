@@ -1,24 +1,10 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { Metadata } from "next";
 import { Footer } from "@/components/footer";
-import { Nav } from "@/components/nav";
-import { Toc } from "@/components/toc";
+import { Header, Sidebar } from "@/components/nav";
+import "@fontsource-variable/inter";
 import { withBasePath } from "@/lib/base-path";
 import { getSiteUrl, siteDescription, siteName } from "@/lib/seo";
 import "./globals.css";
-
-function frameworkVersion(): string | undefined {
-  try {
-    const project = readFileSync(
-      path.resolve(process.cwd(), "../pyproject.toml"),
-      "utf8",
-    );
-    return project.match(/^version = "([^"]+)"$/m)?.[1];
-  } catch {
-    return undefined;
-  }
-}
 
 const themeBootstrap = `(function(){try{var t=localStorage.getItem("tenchi-docs-theme");var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);if(d)document.documentElement.classList.add("dark")}catch(e){}})()`;
 
@@ -65,12 +51,18 @@ export default function RootLayout({
         >
           Skip to content
         </a>
-        <Nav version={frameworkVersion()} />
-        <main id="content" className="mx-auto max-w-3xl px-6 lg:px-12">
-          {children}
-        </main>
-        <Toc />
-        <Footer />
+        <div className="isolate">
+          <Header />
+          <div className="frame grid items-start gap-4 pt-9 sm:pt-12 lg:grid-cols-[13.25rem_minmax(0,1fr)] lg:gap-20 xl:gap-28">
+            <Sidebar />
+            <div className="min-w-0">
+              <main id="content" tabIndex={-1}>
+                {children}
+              </main>
+              <Footer />
+            </div>
+          </div>
+        </div>
       </body>
     </html>
   );

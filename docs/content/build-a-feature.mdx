@@ -1,19 +1,10 @@
-import { Callout } from "@/components/callout";
+# Add an endpoint
 
-# Build a feature end to end
+Add `PATCH /todos/{todo_id}/complete` to the [starter](/getting-started). A successful request should mark the todo complete and keep it that way after a restart.
 
-Add a `PATCH /todos/{todo_id}/complete` operation to the generated application.
-The change crosses every layer involved in persisted behavior: the HTTP
-contract, the repository port, the memory and SQLite adapters, the use case,
-the route, a direct test, an HTTP test, and the OpenAPI snapshot.
+## Save a baseline
 
-Complete [Build your first Tenchi app](/getting-started) first, and run every
-command in this guide from the application root.
-
-## Establish a baseline and inspect the feature
-
-Commit the working application, including its current `openapi.json`, before
-editing. For a fresh generated application with no Git repository:
+Commit the working app and `openapi.json` first. If the project has no Git history, start one.
 
 ```shell
 git init
@@ -21,38 +12,31 @@ git add .
 git commit -m "Baseline todo application"
 ```
 
-If the application already uses Git, use a commit containing the working
-application and its snapshots. Keep that commit for the final comparison:
+Keep this terminal open for the final comparison.
 
 ```shell
 BASE_REF=$(git rev-parse HEAD)
 uv run tenchi map --feature todos
 ```
 
-Read the contracts, use cases, ports, and adapters the map identifies. The
-following steps make the boundary change explicit before implementing it.
+## Define the endpoint
 
-## Declare the input and the HTTP operation
-
-Add the path model to `app/features/todos/schemas.py`:
+Add the path parameter to `app/features/todos/schemas.py`.
 
 ```python
 class CompleteTodoParams(BaseModel):
     todo_id: str
 ```
 
-Replace the imports in `app/features/todos/contracts.py` with:
+In `app/features/todos/contracts.py`, replace the schemas import and add the shared error import.
 
 ```python
-from pydantic import BaseModel, Field
-from tenchi.contracts import contract
-
 from app.shared.errors import todo_not_found
 
 from .schemas import CompleteTodoParams, CreateTodo, Todo
 ```
 
-Add the operation beneath the existing contracts:
+Append the contract.
 
 ```python
 complete_todo_contract = contract(
@@ -66,13 +50,7 @@ complete_todo_contract = contract(
 )
 ```
 
-The contract says that the operation accepts one validated path parameter,
-returns a `Todo`, and may expose the existing `TODO_NOT_FOUND` application
-error. It does not yet implement or register the operation.
-
-## Preview the use-case boundary
-
-Ask Tenchi to derive the use-case signature and planned files from the contract:
+Preview the files and signature. This command writes nothing.
 
 ```shell
 uv run tenchi make use-case todos complete_todo \
@@ -80,48 +58,18 @@ uv run tenchi make use-case todos complete_todo \
   --dry-run --json
 ```
 
-The preview validates the contract and lists the use-case file, test file, and
-wiring steps without writing them. The implementation below uses that boundary.
-Use the code below to create the files yourself, or generate them with the
-optional command before replacing their contents.
+## Update storage
 
-<Callout title="Generate with a change plan (optional)">
-  To record the intended structure and planned test, use this generation
-  command before creating either file:
-
-  ```shell
-  uv run tenchi make use-case todos complete_todo \
-    --from-contract app.features.todos.contracts:complete_todo_contract \
-    --plan .tenchi/changes/complete-todo.json \
-    --base-ref "$BASE_REF" --json
-  ```
-
-  This creates the use-case file, failing test, and plan together. Replace
-  the generated placeholders with the implementation and test below. See
-  [verify a generated change](/change-plans) for what the plan verifies.
-</Callout>
-
-## Extend the repository port
-
-Add the new capability to `TodoRepository` in
-`app/features/todos/ports.py`:
+Add this method to `TodoRepository` in `app/features/todos/ports.py`.
 
 ```python
-class TodoRepository(Protocol):
-    async def create(self, *, title: str) -> Todo: ...
-
-    async def list(self) -> list[Todo]: ...
-
-    async def complete(self, todo_id: str) -> Todo | None: ...
+async def complete(self, todo_id: str) -> Todo | None: ...
 ```
 
-Returning `None` keeps storage concerns out of the public error model. The use
-case will translate that result into the declared application error.
+Add the matching methods inside the two repository classes. Both return `None` when the ID is missing.
 
-## Implement both adapters
-
-Add this method to `MemoryTodoRepository` in
-`app/infra/memory_todo_repository.py`:
+<details id="memorytodorepository-in-app-infra-memory_todo_repository-py">
+<summary>MemoryTodoRepository in app/infra/memory_todo_repository.py</summary>
 
 ```python
 async def complete(self, todo_id: str) -> Todo | None:
@@ -134,11 +82,10 @@ async def complete(self, todo_id: str) -> Todo | None:
     return completed
 ```
 
-The memory adapter gives direct tests a deterministic implementation without a
-database.
+</details>
 
-Add the corresponding method to `SqliteTodoRepository` in
-`app/infra/sqlite_todo_repository.py`:
+<details id="sqlitetodorepository-in-app-infra-sqlite_todo_repository-py">
+<summary>SqliteTodoRepository in app/infra/sqlite_todo_repository.py</summary>
 
 ```python
 async def complete(self, todo_id: str) -> Todo | None:
@@ -154,13 +101,11 @@ async def complete(self, todo_id: str) -> Todo | None:
     return _row_to_todo(row) if row is not None else None
 ```
 
-The request-scoped context commits this update only after the use case and
-response validation succeed. A failure rolls the transaction back.
+</details>
 
-## Implement the use case
+## Write the use case
 
-Create `app/features/todos/use_cases/complete_todo.py`, or replace its generated
-contents:
+Create `app/features/todos/use_cases/complete_todo.py`. Translate a missing record to the error the contract declares.
 
 ```python
 from tenchi.errors import AppError
@@ -181,25 +126,40 @@ async def complete_todo(
     return todo
 ```
 
-The use case raises the application error without constructing an HTTP
-response. You can call it directly from a test or script. Tasks, tools, jobs,
-and `execute()` supply `request` and `context`, so this function's `params`
-argument needs a small [input adapter](/execution#adapt-http-inputs) when you
-add one of those entrypoints.
+## Register the route
 
-<Callout title="No owner scope yet">
-  The generated starter has no authenticated subject in `AppContext`, so every
-  caller can complete every todo. Do not infer ownership from `todo_id`. When
-  the application gains users or tenants, enrich the context in an
-  authentication hook and add owner-scoped repository methods. The
-  [Secure the todos API](/secure-todos) continues this example through both
-  adapters, authentication wiring, and cross-user tests.
-</Callout>
+In `app/features/todos/routes.py`, extend the contract imports and add the use case import. Keep the existing imports for creating and listing todos.
 
-## Test the use case directly
+```python
+from .contracts import (
+    CreatedTodoHeaders,
+    complete_todo_contract,
+    create_todo_contract,
+    list_todos_contract,
+)
+from .use_cases.complete_todo import complete_todo
+```
 
-Create `app/features/todos/tests/test_complete_todo.py`, or replace its generated
-contents:
+Replace the route group with this one.
+
+```python
+routes = route_group(
+    route(
+        create_todo_contract,
+        create_todo,
+        response_headers=create_todo_headers,
+    ),
+    route(list_todos_contract, list_todos),
+    route(complete_todo_contract, complete_todo),
+)
+```
+
+## Test the change
+
+Create the direct test. Then update the imports in `tests/test_http.py` and append the HTTP test. It opens the app twice against the same SQLite file.
+
+<details id="app-features-todos-tests-test_complete_todo-py">
+<summary>app/features/todos/tests/test_complete_todo.py</summary>
 
 ```python
 from app.features.todos.schemas import CompleteTodoParams, CreateTodo
@@ -222,52 +182,10 @@ async def test_complete_todo() -> None:
     assert completed.completed is True
 ```
 
-Run it:
+</details>
 
-```shell
-uv run pytest app/features/todos/tests/test_complete_todo.py
-```
-
-The test exercises the use case through the feature-owned port with the memory
-adapter. It does not start a server or open SQLite.
-
-## Bind the route
-
-In `app/features/todos/routes.py`, add `complete_todo_contract` to the contract
-imports and `complete_todo` to the use-case imports:
-
-```python
-from .contracts import (
-    CreatedTodoHeaders,
-    complete_todo_contract,
-    create_todo_contract,
-    list_todos_contract,
-)
-from .use_cases.complete_todo import complete_todo
-```
-
-Then add the binding to the existing `route_group()`:
-
-```python
-routes = route_group(
-    route(
-        create_todo_contract,
-        create_todo,
-        response_headers=create_todo_headers,
-    ),
-    route(list_todos_contract, list_todos),
-    route(complete_todo_contract, complete_todo),
-)
-```
-
-Importing the module now checks that the function accepts `context` and that
-its `params` and return annotations match the contract. Context types remain
-application-owned and are checked by your type checker.
-
-## Exercise the HTTP boundary
-
-In `tests/test_http.py`, add the new contract and parameter model to the
-existing imports:
+<details id="imports-in-tests-test_http-py">
+<summary>Imports in tests/test_http.py</summary>
 
 ```python
 from app.features.todos.contracts import (
@@ -277,7 +195,10 @@ from app.features.todos.contracts import (
 from app.features.todos.schemas import CompleteTodoParams, CreateTodo
 ```
 
-Then add an integration test that uses the SQLite-backed application:
+</details>
+
+<details id="persistence-test-in-tests-test_http-py">
+<summary>Persistence test in tests/test_http.py</summary>
 
 ```python
 async def test_complete_todo_persists(tmp_path: Path) -> None:
@@ -300,53 +221,22 @@ async def test_complete_todo_persists(tmp_path: Path) -> None:
     assert listed.json() == [completed.model_dump()]
 ```
 
-This test crosses route dispatch, request validation, the SQLite adapter,
-transaction commit, result validation, and HTTP serialization. The direct test
-remains the faster place for behavior and failure cases.
+</details>
 
-## See what the contract bought you
-
-The contract is also the source of the published OpenAPI document, so Tenchi
-can tell you what this change means for existing callers. Compare the composed
-API with the committed snapshot:
+## Check compatibility
 
 ```shell
+uv run ruff check --fix .
+uv run ruff format .
 uv run tenchi openapi --diff openapi.json
 ```
 
-The report lists one additive change: a new operation that no current caller
-depends on. Had you renamed a field or removed a response, the same command
-would report a breaking change before anything shipped. Accept the additive
-change by writing the new snapshot, then run the complete check:
+Expect one added operation. Review the diff before saving the new snapshot.
 
 ```shell
 uv run tenchi openapi --write openapi.json
 uv run tenchi check
-```
-
-Finish with a receipt against the commit recorded before editing. If you
-opened a new terminal, set `BASE_REF` to that same full commit hash first:
-
-```shell
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-If you generated the change plan, use this command instead:
-
-```shell
-uv run tenchi verify --base-ref "$BASE_REF" \
-  --change-plan .tenchi/changes/complete-todo.json --json
-```
-
-The receipt records project checks, architecture, and compatibility with the
-historical API, even after the current snapshot has been updated. Optional
-boundaries the application has not adopted are reported as not configured.
-Review the implementation and assertions too: these checks do not establish
-that every product requirement has been met.
-
-Run `uv run tenchi dev`, create a todo, and call
-`PATCH /todos/{todo_id}/complete` to see the result yourself.
-
-Continue with [Secure the todos API](/secure-todos) when the
-operation must act for a verified user, or [databases and transactions](/database)
-when adapting this pattern to another datastore.
+Anyone who knows a todo ID can complete it. Next, [restrict access to the owner](/secure-todos).

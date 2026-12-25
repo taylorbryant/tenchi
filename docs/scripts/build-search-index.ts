@@ -6,7 +6,6 @@ import { docsRoutes, docsSections } from "../lib/docs";
 const docsRoot = path.resolve(import.meta.dir, "..");
 const contentRoot = path.join(docsRoot, "content");
 const outputPath = path.join(docsRoot, "public", "search-index.json");
-const maximumBodyLength = 500;
 
 function cleanInline(value: string): string {
   return value
@@ -35,7 +34,7 @@ type Entry = {
   body: string;
 };
 
-function parsePage(
+export function parsePage(
   source: string,
   metadata: Omit<Entry, "heading" | "headingId" | "body">,
 ): Entry[] {
@@ -54,6 +53,8 @@ function parsePage(
     },
   ];
   let current = sections[0];
+  let parent: typeof current | undefined;
+  let exampleId: string | undefined;
   let inFence = false;
 
   for (const line of source.split("\n")) {
@@ -67,6 +68,30 @@ function parsePage(
       continue;
     }
     if (/^\s*(import|export)\s/.test(line)) continue;
+
+    const example = line.match(/^<details id="([^"]+)">$/);
+    if (example) {
+      exampleId = example[1];
+      continue;
+    }
+    const summary = line.match(/^<summary>(.+)<\/summary>$/);
+    if (summary && exampleId) {
+      parent = current;
+      current = {
+        heading: cleanInline(summary[1]),
+        headingId: exampleId,
+        prose: [],
+        code: [],
+      };
+      sections.push(current);
+      continue;
+    }
+    if (line === "</details>" && parent) {
+      current = parent;
+      parent = undefined;
+      exampleId = undefined;
+      continue;
+    }
 
     const match = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (match) {
@@ -85,32 +110,31 @@ function parsePage(
   }
 
   return sections.map((section) => {
-    const prose = section.prose.join(" ");
-    const room = Math.max(0, maximumBodyLength - prose.length);
-    const code = section.code.join(" ").slice(0, room);
     return {
       ...metadata,
       heading: section.heading,
       headingId: section.headingId,
-      body: `${prose} ${code}`.trim().slice(0, maximumBodyLength),
+      body: [...section.prose, ...section.code].join(" "),
     };
   });
 }
 
-const entries: Entry[] = [];
-for (const section of docsSections) {
-  for (const route of section.routes) {
-    entries.push(
-      ...parsePage(readFileSync(pagePath(route.path), "utf8"), {
-        route: route.path,
-        pageTitle: route.title,
-        sectionLabel: section.label,
-      }),
-    );
+if (import.meta.main) {
+  const entries: Entry[] = [];
+  for (const section of docsSections) {
+    for (const route of section.routes) {
+      entries.push(
+        ...parsePage(readFileSync(pagePath(route.path), "utf8"), {
+          route: route.path,
+          pageTitle: route.title,
+          sectionLabel: section.label,
+        }),
+      );
+    }
   }
-}
 
-writeFileSync(outputPath, JSON.stringify(entries));
-console.log(
-  `search-index: ${entries.length} entries from ${docsRoutes.length} pages`,
-);
+  writeFileSync(outputPath, JSON.stringify(entries));
+  console.log(
+    `search-index: ${entries.length} entries from ${docsRoutes.length} pages`,
+  );
+}

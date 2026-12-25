@@ -1,14 +1,38 @@
-import { Callout } from "@/components/callout";
+# OpenAPI
 
-# Review API compatibility
+Generate OpenAPI 3.1 from the same routes your server runs. Compare it with the last accepted version before updating `openapi.json`.
 
-Tenchi derives OpenAPI 3.1 from composed contracts. The document describes the
-same types, headers, errors, media types, examples, visibility, retry guarantees,
-and successful response definitions enforced by the server and client.
+## Inspect a change
 
-## Generate a document
+```shell
+uv run tenchi openapi --diff openapi.json
+```
 
-`openapi_schema()` is a pure function:
+Adding an endpoint is usually compatible. Making an optional input required can break existing callers. Review any change Tenchi cannot classify.
+
+## Save a snapshot
+
+For a new project, or after reviewing the diff, write the file and check it against the routes.
+
+```shell
+uv run tenchi openapi --write openapi.json
+uv run tenchi check
+```
+
+## Compare with Git
+
+```shell
+uv run tenchi openapi --diff-ref origin/main --snapshot openapi.json
+```
+
+Use a ref from before your edits. This comparison catches changes even after you replace the working snapshot. [`verify`](/cli#verify-a-completed-change) includes this comparison.
+
+## Match the server
+
+Use `app.server.routes:api_routes` for your API and keep the documentation endpoints outside that group. Give the CLI and the server the same title, version, description and security settings.
+
+<details id="generate-a-document-in-python">
+<summary>Generate a document in Python</summary>
 
 ```python
 from tenchi.openapi import openapi_schema
@@ -25,81 +49,10 @@ document = openapi_schema(
 )
 ```
 
-Pass only the application route group you want documented. Public contracts
-are exempted from global security through the same `contract.public` metadata
-used by authentication hooks.
+</details>
 
-If a nested model appears in both requests and responses, Tenchi shares its
-component when the schemas agree. A computed field or a custom serializer can
-change the output shape. In that case, OpenAPI uses separate components such
-as `Line-Input` and `Line-Output` and updates the references in parent models.
-If a parent accepts a nested field but excludes it from responses, its output
-schema omits that field even when another route returns the nested model.
-Distinct models with conflicting schemas in the same direction still need
-different component names.
-
-## Discover error behavior
-
-Every error response includes the stable Tenchi envelope and narrows `code` to
-the exact values that status may return. It also documents the required
-`x-tenchi-error-source` header as `app`, `framework`, or both. A generated
-client or agent can therefore distinguish declared application outcomes from
-framework failures without parsing response descriptions.
-
-Every operation documents `500` with the framework-owned
-`INTERNAL_SERVER_ERROR` code. Tenchi uses that response for unexpected
-exceptions and undeclared application errors.
-
-Security schemes describe how to authenticate; they cannot determine which
-authentication errors an application uses. Declare authentication failures on
-the protected route group so their statuses and codes appear on each affected
-operation:
-
-```python
-private_routes = route_group(
-    project_routes,
-    task_routes,
-    errors=(unauthorized,),
-)
-```
-
-## Teach clients and agents how to call an operation
-
-Named `request_examples=` and `response_examples=` values flow from a contract
-to the corresponding OpenAPI Media Type Object. Tenchi runs them through the
-declared Pydantic validator and serializer, revalidates the serialized wire
-payload through the receiving boundary, and checks the resulting JSON against
-the published schema. This keeps aliases, custom validators, and custom
-serializers honest while giving external clients and agents concrete payloads
-they can adapt.
-
-As at runtime, payload `format` keywords remain annotations; Pydantic enforces
-typed format constraints. Optional jsonschema format packages do not change
-which examples Tenchi accepts. See [response validation](/responses).
-
-```python
-create_todo_contract = contract(
-    method="POST",
-    path="/todos",
-    request=CreateTodo,
-    response=Todo,
-    status=201,
-    request_examples={"create": CreateTodo(title="Buy milk")},
-    response_examples={
-        "created": Todo(id="todo_123", title="Buy milk", completed=False)
-    },
-)
-```
-
-Changing examples is metadata-only for compatibility. Do not put secrets,
-personal data, or production payloads in them because the OpenAPI document is
-often public.
-
-Contracts marked `idempotency_key=True` or `webhook=True` publish Tenchi
-extensions that describe caller-visible guarantees. Their compatibility rules
-are listed under [Constraints](#constraints).
-
-## Serve OpenAPI
+<details id="serve-openapi-and-swagger-ui">
+<summary>Serve OpenAPI and Swagger UI</summary>
 
 ```python
 from tenchi.openapi import openapi_route, swagger_ui_route
@@ -112,129 +65,11 @@ routes = route_group(
         api_routes,
         title="Todos",
         version="1.0.0",
+        description="Todo service API",
+        security={"bearerAuth": {"type": "http", "scheme": "bearer"}},
     ),
     swagger_ui_route(title="Todos API"),
 )
 ```
 
-The default path is `/openapi.json`. The serving route is public by default and
-does not include itself in the document. Swagger UI defaults to `/docs` and
-loads that document through a relative URL, so ASGI `root_path` mounting keeps
-both routes aligned.
-
-The default Swagger JavaScript and stylesheet are pinned CDN assets with
-subresource integrity metadata. Override `swagger_js_url=`,
-`swagger_css_url=`, and `swagger_favicon_url=` to self-host them. Set
-`public=False` on both routes when the API description requires authentication.
-
-## Store a canonical snapshot
-
-```shell
-uv run tenchi openapi --write openapi.json
-uv run tenchi openapi --check openapi.json
-```
-
-`--write` produces deterministic, key-sorted JSON. `--check` is an exact
-equality check suitable for a repository test. By default the command loads
-`app.server.routes:api_routes` and discovers literal `OPENAPI_TITLE`,
-`OPENAPI_VERSION`, `OPENAPI_DESCRIPTION`, and `OPENAPI_SECURITY` declarations
-from that module. Use the corresponding flags only to override this convention.
-
-## Classify changes
-
-```shell
-uv run tenchi openapi --diff openapi-baseline.json
-```
-
-The analyzer classifies changes as:
-
-- **Additive:** compatible expansion, such as a new optional operation.
-- **Metadata:** descriptions and other non-wire changes.
-- **Breaking:** removal or tightening that rejects existing valid traffic.
-- **Unknown:** JSON Schema behavior that cannot be proven safe.
-
-Breaking and unknown changes return a failing exit status. Use
-`--diff-format json` for automation.
-
-## Try a breaking and additive change
-
-In a generated application, open `app/features/todos/schemas.py` and tighten
-the title constraint:
-
-```diff
- class CreateTodo(BaseModel):
--    title: str = Field(min_length=1)
-+    title: str = Field(min_length=3)
-```
-
-Compare the current contracts with the checked-in snapshot:
-
-```shell
-uv run tenchi openapi --diff openapi.json
-```
-
-The command fails because existing callers can send titles that the new
-constraint rejects. Restore `min_length=1`, then add an optional field:
-
-```python
-class CreateTodo(BaseModel):
-    title: str = Field(min_length=1)
-    notes: str | None = None
-```
-
-The same diff command now reports an additive change. After reviewing it,
-update the snapshot and check the application:
-
-```shell
-uv run tenchi openapi --write openapi.json
-uv run tenchi check
-```
-
-Use `tenchi verify --base-ref <historical-ref>` when the repository also needs
-one [receipt](/change-plans#verification-terms) for its checks, application
-map, verification policy, and every versioned boundary.
-
-<Callout type="warning" title="Compare before updating">
-  A compatibility gate needs a snapshot from the pull-request base, previous
-  push, or previous release. If a breaking change and its new snapshot are
-  committed together, comparing the generated document with that same
-  snapshot proves only equality.
-</Callout>
-
-## CI pattern
-
-```shell
-uv run tenchi openapi --diff-ref "$BASE_SHA" --snapshot openapi.json
-uv run tenchi openapi --check openapi.json
-```
-
-`--diff-ref` resolves the snapshot inside the current Git repository and reads
-`REF:PATH` without changing the working tree. Missing refs and snapshots fail
-the command. Generated CI runs `verify` against the pull request's base SHA or
-`github.event.before` for a push to `main`. The push baseline covers every commit
-in that push, including a commit that replaces the snapshot. Only an initial
-push with no historical commit runs `check` alone and prints that limitation.
-An unavailable noninitial baseline is fetched or fails CI; it never falls back
-to comparing the current snapshot with itself.
-
-Programmatic consumers can import `analyze_openapi_compatibility()` from
-`tenchi.compatibility` and inspect its structured `CompatibilityReport`.
-
-## Constraints
-
-- Keep the route module's literal `OPENAPI_*` declarations stable across
-  generation, comparison, and snapshot checks. Explicit CLI flags take
-  precedence when an application uses a nonstandard target or metadata source.
-- An unsafe contract marked `idempotency_key=True` must declare a required,
-  non-empty string `Idempotency-Key` header. It then emits
-  `x-tenchi-idempotency-key: Idempotency-Key`. Adding the guarantee is additive
-  when the required header already exists; adding that header to an
-  established operation is breaking; removing the guarantee is breaking because
-  callers may rely on safe logical retries. The extension describes behavior
-  and does not replace the idempotency store or use case.
-- Contracts marked `webhook=True` emit `x-tenchi-webhook: true`. Adding that
-  requirement is breaking because existing callers must begin signing
-  deliveries; removing it is additive.
-- Changing `request_examples=` or `response_examples=` is metadata-only.
-- Security schemes describe how to authenticate. They never add authentication
-  error responses; declare those on the protected contract or route group.
+</details>

@@ -101,6 +101,9 @@ def test_docs_cover_the_framework_workflow() -> None:
         assert f'path: "/{page}"' in registry
 
     openapi = (CONTENT / "openapi.mdx").read_text()
+    intro = (CONTENT / "index.mdx").read_text()
+    assert "AGENTS.md" in intro
+    assert "](/agents)" in intro and "](/mcp)" in intro
     quickstart = (CONTENT / "getting-started.mdx").read_text()
     agents = (CONTENT / "agents.mdx").read_text()
     assert "swagger_ui_route" in openapi

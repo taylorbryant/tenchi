@@ -1,21 +1,10 @@
-import { Callout } from "@/components/callout";
-
 # Secure the todos API
 
-Continue [Build a feature](/build-a-feature) by making every todo belong to an
-authenticated user. Alice can create, list, and complete her todos; Bob cannot
-list or complete them. Missing credentials produce `401`, and another user's
-todo looks the same as a missing todo: `404`.
+Give Alice and Bob separate lists. A missing token should return `401`. Bob should get `404` if he tries to complete Alice’s todo.
 
-Run commands from the generated application root. The Python blocks below
-contain complete files: create or replace each named file. Keep the schemas,
-HTTP contracts, and feature route bindings from the feature tutorial, including
-`CompleteTodoParams` and `complete_todo_contract`. Keep `runtime.py` and
-`port_wiring.py`; their resource wiring does not change.
+## Start with a fresh database
 
-## Choose a database and compatibility baseline
-
-Commit the completed feature tutorial, including `openapi.json`, before editing:
+Start with the [completion endpoint](/build-a-feature). If you skipped the quickstart, copy its [`CreateTodo` model and imports](/getting-started#trim-the-title) into `schemas.py` and keep `CompleteTodoParams`. Commit this version and record its baseline.
 
 ```shell
 git add .
@@ -23,15 +12,16 @@ git commit -m "Complete the todo feature"
 BASE_REF=$(git rev-parse HEAD)
 ```
 
-This tutorial adds a required `owner_id` column. Use a **new local database**
-when running it; the schema setup below does not migrate an existing table.
-Existing records have no verified owner. For a deployed service, define an
-explicit ownership migration and follow the [database rollout guide](/database#run-migrations-as-a-release-step)
-instead of assigning existing records to whichever user signs in first.
+Use a new local database for this exercise. The new `owner_id` column requires an [ownership migration](/database) for existing data.
 
-## Define identity and the ownership scope
+Open each file name below and copy its complete contents. Leave the contracts, schemas, feature routes, runtime and port wiring as they are.
 
-Keep the existing not-found error and add the authentication error:
+## Identify the owner
+
+Derive `OwnerScope` from the verified user. Keep the owner ID out of the request body.
+
+<details id="app-shared-errors-py">
+<summary>app/shared/errors.py</summary>
 
 ```python
 # app/shared/errors.py
@@ -49,9 +39,10 @@ todo_not_found = ErrorDef(
 )
 ```
 
-Identity comes from token verification. Repository methods require an
-`OwnerScope`, so a use case must derive the owner from that identity rather
-than accept an owner ID from request input:
+</details>
+
+<details id="app-shared-users-py">
+<summary>app/shared/users.py</summary>
 
 ```python
 # app/shared/users.py
@@ -87,13 +78,14 @@ def require_owner_scope(user: User | None) -> OwnerScope:
     return OwnerScope(owner_id=require_user(user).id)
 ```
 
-`OwnerScope` makes the intended source of the ID explicit to your type checker.
-It is application data, not a cryptographic credential. Only trusted
-application code constructs identity and scopes.
+</details>
 
-## Scope every repository operation
+## Scope reads and writes
 
-Replace the port so every write and read requires a verified scope:
+Require the scope in the port and both adapters. Put the owner predicate in the SQL update itself. Checking ownership after the update would be too late.
+
+<details id="app-features-todos-ports-py">
+<summary>app/features/todos/ports.py</summary>
 
 ```python
 # app/features/todos/ports.py
@@ -114,7 +106,10 @@ class TodoRepository(Protocol):
     ) -> Todo | None: ...
 ```
 
-The memory adapter stores ownership separately from the public `Todo` model:
+</details>
+
+<details id="app-infra-memory_todo_repository-py">
+<summary>app/infra/memory_todo_repository.py</summary>
 
 ```python
 # app/infra/memory_todo_repository.py
@@ -149,9 +144,10 @@ class MemoryTodoRepository:
         return completed
 ```
 
-The SQLite adapter includes the owner predicate in both the update and the
-read. Checking ownership only after an unscoped update would already have
-changed another user's record:
+</details>
+
+<details id="app-infra-sqlite_todo_repository-py">
+<summary>app/infra/sqlite_todo_repository.py</summary>
 
 ```python
 # app/infra/sqlite_todo_repository.py
@@ -238,13 +234,14 @@ def _row_to_todo(row: Any) -> Todo:
     return Todo(id=row[0], title=row[1], completed=bool(row[2]))
 ```
 
-The existing `open_todo_repository()` wiring still supplies the port, and the
-transaction still commits after successful response validation.
+</details>
 
-## Assert identity in every use case
+## Check every use case
 
-The request context starts without identity. The authentication hook will
-return an enriched copy:
+Start with an anonymous context. Require an owner inside each function so a direct call enforces the same rule as HTTP.
+
+<details id="app-server-context-py">
+<summary>app/server/context.py</summary>
 
 ```python
 # app/server/context.py
@@ -260,8 +257,10 @@ class AppContext:
     user: User | None = None
 ```
 
-Update all three use cases. Each asserts identity even when called directly,
-without HTTP or its authentication hook:
+</details>
+
+<details id="app-features-todos-use_cases-create_todo-py">
+<summary>app/features/todos/use_cases/create_todo.py</summary>
 
 ```python
 # app/features/todos/use_cases/create_todo.py
@@ -273,8 +272,13 @@ from ..schemas import CreateTodo, Todo
 
 async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
     scope = require_owner_scope(context.user)
-    return await context.todos.create(scope, title=request.title.strip())
+    return await context.todos.create(scope, title=request.title)
 ```
+
+</details>
+
+<details id="app-features-todos-use_cases-list_todos-py">
+<summary>app/features/todos/use_cases/list_todos.py</summary>
 
 ```python
 # app/features/todos/use_cases/list_todos.py
@@ -288,6 +292,11 @@ async def list_todos(context: AppContext) -> list[Todo]:
     scope = require_owner_scope(context.user)
     return await context.todos.list_owned_by(scope)
 ```
+
+</details>
+
+<details id="app-features-todos-use_cases-complete_todo-py">
+<summary>app/features/todos/use_cases/complete_todo.py</summary>
 
 ```python
 # app/features/todos/use_cases/complete_todo.py
@@ -308,14 +317,16 @@ async def complete_todo(params: CompleteTodoParams, context: AppContext) -> Todo
     return todo
 ```
 
-There is no separate ownership policy to fetch and check here: the repository
-only returns or changes records within the verified scope. For membership or
-role rules that inspect a fetched subject, use the pure policies in the
-[authentication guide](/authentication#authorize-in-the-use-case).
+</details>
 
-## Authenticate at the HTTP boundary
+## Connect the authentication hook
 
-Use a small local token directory to exercise two identities:
+Use the demo tokens only on your machine. Replace the directory with your identity provider before deployment.
+
+The hook sets the user on a new context. The route group declares the authentication error and the OpenAPI bearer requirement. Keep your existing `OPENAPI_TITLE` if your project has a different name.
+
+<details id="app-infra-static_token_directory-py">
+<summary>app/infra/static_token_directory.py</summary>
 
 ```python
 # app/infra/static_token_directory.py
@@ -332,8 +343,10 @@ class StaticTokenDirectory:
         return self._users.get(token)
 ```
 
-The hook checks `contract.public`, rejects invalid credentials, and enriches
-the context without mutating it:
+</details>
+
+<details id="app-server-hooks-py">
+<summary>app/server/hooks.py</summary>
 
 ```python
 # app/server/hooks.py
@@ -364,8 +377,10 @@ def create_bearer_hook(tokens: TokenDirectory) -> Hook:
     return authenticate
 ```
 
-Declare `unauthorized` across the API group so hook and use-case failures
-produce the intended `401`. Publish the same bearer requirement in OpenAPI:
+</details>
+
+<details id="app-server-routes-py">
+<summary>app/server/routes.py</summary>
 
 ```python
 # app/server/routes.py
@@ -397,12 +412,10 @@ routes = route_group(
 )
 ```
 
-Keep your application's existing `OPENAPI_TITLE` if it has another name.
-Health, OpenAPI, and Swagger UI stay public; that is an explicit choice for
-this local tutorial. Follow the [deployment guide](/deployment#separate-liveness-from-readiness)
-for probes that must stay independent of database availability.
+</details>
 
-Wire the directory and hook into the existing app factory:
+<details id="app-server-asgi-py">
+<summary>app/server/asgi.py</summary>
 
 ```python
 # app/server/asgi.py
@@ -431,18 +444,14 @@ def build_app(database_path: str = DATABASE_PATH) -> Starlette:
 app = build_app()
 ```
 
-<Callout type="warning" title="Demo credentials are for local development">
-  These public tokens are not production credentials. Before exposing the
-  service, replace the static directory with your identity-provider adapter,
-  validate its tokens according to that provider's rules, and use HTTPS.
-  Keep `require_owner_scope()` in the use cases after replacing the hook's
-  authentication adapter.
-</Callout>
+</details>
 
-## Test behavior without HTTP
+## Test isolation
 
-Replace the two feature test files from the earlier tutorials. Both identities
-share one memory repository, so the tests can detect missing owner filters:
+Share one repository between the two users. After Bob’s rejected update, check that Alice’s original record is unchanged. Keep the existing OpenAPI snapshot test.
+
+<details id="app-features-todos-tests-test_create_todo-py">
+<summary>app/features/todos/tests/test_create_todo.py</summary>
 
 ```python
 # app/features/todos/tests/test_create_todo.py
@@ -479,6 +488,11 @@ async def test_direct_calls_require_identity() -> None:
         await list_todos(context)
     assert caught.value.definition == unauthorized
 ```
+
+</details>
+
+<details id="app-features-todos-tests-test_complete_todo-py">
+<summary>app/features/todos/tests/test_complete_todo.py</summary>
 
 ```python
 # app/features/todos/tests/test_complete_todo.py
@@ -522,12 +536,10 @@ async def test_completion_requires_identity() -> None:
     assert caught.value.definition == unauthorized
 ```
 
-## Test authentication, isolation, and persistence over HTTP
+</details>
 
-Replace `tests/test_http.py`. The typed client receives the group-level error
-through `errors=`, keeping its declared-error behavior aligned with the server.
-The SQLite test checks that Bob's rejected update leaves Alice's todo unchanged
-and that the correct owner still sees it after a restart:
+<details id="tests-test_http-py">
+<summary>tests/test_http.py</summary>
 
 ```python
 # tests/test_http.py
@@ -559,6 +571,8 @@ async def test_owners_are_isolated_across_a_restart(tmp_path: Path) -> None:
     complete_url = f"/todos/{created.body.id}/complete"
 
     async with open_http(build_app(database_path)) as http:
+        blank = await http.post("/todos", headers=ALICE_HEADERS, json={"title": "   "})
+        assert blank.status_code == 422
         assert (await http.get("/todos", headers=BOB_HEADERS)).json() == []
         for url in (complete_url, "/todos/missing/complete"):
             rejected = await http.patch(url, headers=BOB_HEADERS)
@@ -613,11 +627,9 @@ async def test_failed_repository_scope_rolls_back(tmp_path: Path) -> None:
         assert await todos.list_owned_by(scope) == []
 ```
 
-The `POST` authentication test deliberately omits its body: the authentication
-hook must reject it before normal input validation. Keep the existing OpenAPI
-snapshot test too; its snapshot is updated in the next step.
+</details>
 
-## Review the boundary change and run the checks
+## Review the breaking change
 
 ```shell
 uv run ruff check --fix .
@@ -625,12 +637,7 @@ uv run ruff format .
 uv run tenchi openapi --diff-ref "$BASE_REF" --snapshot openapi.json
 ```
 
-Requiring authentication on previously public operations is an intentional
-breaking change. The comparison exits nonzero for the new security requirement
-and caller-visible authentication errors. Review that report before writing
-the snapshot; do not describe the change as backward compatible.
-
-For this local tutorial, accept the new boundary and run the application checks:
+Expect a nonzero exit. Existing clients now need bearer tokens. For this local tutorial, accept the new snapshot.
 
 ```shell
 uv run tenchi openapi --write openapi.json
@@ -638,21 +645,17 @@ uv run tenchi check
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-`check` should pass. Historical `verify` still fails for the intentional
-compatibility break, even after updating the snapshot. Coordinate a versioned
-API transition for existing callers before deploying this change. Do not
-weaken `tenchi.toml` or replace the historical baseline to hide that result.
-If you created a change plan in the feature tutorial, retain it with that
-change; this authentication change has its own baseline.
+`check` should pass. `verify` should flag the change against the original public API. Plan a migration for existing callers before shipping it.
 
-Run against a new database, using the environment prefix from your generated
-README if the application is named differently:
+## Try both users
+
+Start `my_app` with a new database. For another project name, use the environment prefix in its README.
 
 ```shell
 MY_APP_DATABASE=secure-todos.db uv run tenchi dev
 ```
 
-Create a todo as Alice, then list as Bob:
+In another terminal, create a todo as Alice and list todos as Bob.
 
 ```shell
 curl http://127.0.0.1:8000/todos \
@@ -664,7 +667,4 @@ curl http://127.0.0.1:8000/todos \
   -H 'Authorization: Bearer bob-token'
 ```
 
-The create returns `201`; Bob receives `[]`. With no bearer header, either
-operation returns `401`. Continue with the [authentication concepts](/authentication)
-for membership policies and other identity sources, or [production preparation](/production)
-for the remaining deployment decisions.
+Expect `201` for Alice and an empty list for Bob.

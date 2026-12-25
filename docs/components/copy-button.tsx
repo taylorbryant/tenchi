@@ -1,71 +1,48 @@
 "use client";
-
+import { CheckIcon, Square2StackIcon } from "@heroicons/react/16/solid";
 import { useEffect, useRef, useState } from "react";
 
 export function CopyButton() {
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const [copied, setCopied] = useState(false);
-
+  const ref = useRef<HTMLButtonElement>(null);
+  const [message, setMessage] = useState("");
   useEffect(() => {
-    if (!copied) return;
-    const timeout = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timeout);
-  }, [copied]);
-
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(""), 2000);
+    return () => clearTimeout(timer);
+  }, [message]);
   async function copy() {
-    const code = buttonRef.current
+    const code = ref.current
       ?.closest("[data-code-block]")
       ?.querySelector("pre");
     if (!code) return;
-
     try {
       await navigator.clipboard.writeText(code.innerText.trimEnd());
-      setCopied(true);
+      setMessage("Copied");
     } catch {
-      // Clipboard may be unavailable; fail silently.
+      const selection = window.getSelection();
+      selection?.selectAllChildren(code);
+      setMessage("Copy manually");
     }
   }
-
   return (
     <button
-      ref={buttonRef}
+      ref={ref}
       type="button"
+      title="Copy code"
+      aria-label="Copy code"
       onClick={copy}
-      aria-label={copied ? "Copied" : "Copy code"}
-      title={copied ? "Copied" : "Copy code"}
-      className={`flex size-7 items-center justify-center rounded-md border border-border bg-bg/70 backdrop-blur-sm transition-[color,background-color,border-color,opacity] focus-visible:opacity-100 ${
-        copied
-          ? "text-accent opacity-100"
-          : "text-ink-muted opacity-0 hover:text-ink group-hover:opacity-100"
-      }`}
+      className="icon-button absolute right-2 top-2 bg-surface text-ink-muted"
     >
-      {copied ? (
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-3.5"
-          aria-hidden="true"
-        >
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
+      <span
+        role="status"
+        className="absolute right-full whitespace-nowrap rounded bg-surface px-1 font-sans text-sm text-accent empty:hidden"
+      >
+        {message}
+      </span>
+      {message === "Copied" ? (
+        <CheckIcon className="size-4 fill-accent" />
       ) : (
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-3.5"
-          aria-hidden="true"
-        >
-          <rect x="9" y="9" width="13" height="13" rx="2" />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
+        <Square2StackIcon className="size-4" />
       )}
     </button>
   );

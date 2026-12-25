@@ -1,20 +1,13 @@
-import { Callout } from "@/components/callout";
+# Operational tasks
 
-# Run validated operational tasks
+Use a task for work an operator starts, such as repairing a record or rebuilding an index.
 
-Operational tasks give backfills, repairs, replays, and maintenance commands a
-named, validated entrypoint. They run ordinary async use cases with the same
-application lifespan, scoped context, and use-case observers as the HTTP
-application.
+## Register a task
 
-Tenchi does not schedule tasks or turn them into a queue. Your deployment
-decides who may invoke them, when they run, and whether a failed operation
-should be retried.
+Give the use case a typed request and result. This example defaults to a dry run. Your repository must honor that flag.
 
-## Declare the input, result, and use case
-
-Use Pydantic models for inputs and results. A safe maintenance command normally
-supports a dry run:
+<details id="repair-use-case">
+<summary>Repair use case</summary>
 
 ```python
 from pydantic import BaseModel
@@ -46,12 +39,10 @@ async def repair_project_members(
     )
 ```
 
-Keep this function in the feature's `use_cases/` directory and test it directly
-with memory adapters. It remains application behavior rather than CLI code.
+</details>
 
-## Give the task a stable name
-
-Bind the use case in `app/features/projects/tasks.py`:
+<details id="bind-the-function-in-app-features-projects-tasks-py">
+<summary>Bind the function in app/features/projects/tasks.py</summary>
 
 ```python
 from tenchi.tasks import task, task_group
@@ -68,16 +59,14 @@ repair_project_members_task = task(
 tasks = task_group(repair_project_members_task)
 ```
 
-Task names use dotted `snake_case`. Treat them as operator-facing API names:
-scripts and agents may keep them long after the Python function moves.
-`task()` checks the use-case signature and builds the input and result
-validators when the module is imported.
+</details>
 
 ## Compose the runner
 
-HTTP and tasks should share application resource wiring. A small
-`app/server/runtime.py` can own `create_context` and the lifespan factory. Then
-compose tasks in `app/server/tasks.py`:
+Expose a `runner` with a context factory and the application lifespan. Omit the observer and its import if your project has none.
+
+<details id="app-server-tasks-py">
+<summary>app/server/tasks.py</summary>
 
 ```python
 from app.features.projects.tasks import tasks as project_tasks
@@ -96,74 +85,20 @@ runner = create_task_runner(
 )
 ```
 
-The default CLI target is `app.server.tasks:runner`. Use `--tasks
-module:attribute` when your composition root lives elsewhere.
+</details>
 
-## Discover and run tasks
-
-List names and their JSON Schemas before invoking anything:
+## Preview the repair
 
 ```shell
 uv run tenchi task list
-uv run tenchi task list --json
-```
-
-Run the dry run first, inspect its result, then opt into the write:
-
-```shell
 uv run tenchi task run projects.repair_members \
   --input '{"dry_run": true}'
-
-uv run tenchi task run projects.repair_members \
-  --input '{"dry_run": false}' \
-  --json
 ```
 
-Input is validated before the lifespan or context opens. Output is validated
-before the scoped context commits, so an invalid result rolls back
-transactional work. Application errors, invalid input, invalid results, and
-unexpected failures have distinct codes in JSON output. Task input is not
-echoed into the result. Direct `TaskRunner.run()` callers receive a
-payload-safe `TaskInputError` for invalid input; its `issues` expose only stable
-validation kinds.
+Review the counts and confirm the target environment before setting `dry_run` to `false`. This flag belongs to the example’s input model. Other tasks may write immediately.
 
-Cancellation propagates through the use case and both cleanup scopes. A
-cancelled process or MCP call can therefore roll back the same way as another
-failure, provided the database adapter follows the documented context-manager
-pattern.
+## Plan for interruption
 
-`TaskRunner` does not impose an execution timeout. Let the operator environment
-set an outer process deadline, and put an [entrypoint-neutral application
-deadline](/execution#set-an-entrypoint-neutral-deadline) inside behavior that
-must remain bounded when called through HTTP, tools, jobs, and tasks alike.
+Store progress and acquire any required lock in your application. Reuse the use case from a [worker](/execution) if the work needs scheduling or retries.
 
-Use-case observers receive `entrypoint="task"` so task telemetry stays
-distinguishable from HTTP and direct `execute()` calls.
-
-<Callout type="warning" title="The caller is the operational security boundary">
-  `tenchi task run` uses the process's credentials and application context. Run
-  it only from an operator-controlled environment. Authentication hooks are an
-  HTTP concern and do not run here; keep business authorization in reusable use
-  cases when a task acts for a user.
-</Callout>
-
-## Let an agent discover tasks
-
-The MCP server always exposes the read-only `task_list` tool. Task execution is
-disabled unless the server starts with an explicit capability:
-
-```shell
-uv run tenchi mcp --allow-task-runs
-```
-
-That flag adds the state-changing `task_run` tool. Give it only to an agent and
-environment that are allowed to perform operational writes. The tool returns
-the same versioned result shape as `tenchi task run --json`.
-
-`tenchi map` also includes task nodes and their bindings to use cases. This
-lets an operator or agent see the behavior and dependencies behind a
-task before running or changing it.
-
-For recurring or event-driven work, keep the consumer's acknowledgement,
-retry, and dead-letter policy around [`execute()`](/execution). See [Retries
-and background work](/reliability) for that boundary.
+Running tasks over [agent MCP](/mcp) requires `--allow-task-runs`.

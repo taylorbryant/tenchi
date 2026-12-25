@@ -1,10 +1,10 @@
-# Run use cases outside HTTP
+# Workers and scripts
 
-HTTP is one caller of an application use case. `execute()` applies Tenchi's
-request validation and context-scoping rules from jobs, command-line scripts,
-message consumers, or tests without inventing a second contract.
+Use `execute` when a worker or script needs the same input validation as a route.
 
-## Execute validated input
+## Pass a payload
+
+For queued JSON, pass the bytes as `request_json`. Use `request` for an in-memory value. Supply only one.
 
 ```python
 from tenchi.execution import execute
@@ -18,23 +18,11 @@ async def handle_job(payload: bytes, context: AppContext) -> Todo:
     )
 ```
 
-`request_json=` validates serialized input against the use case's annotated
-`request` parameter. Use `request=` for an already decoded Python value.
-Invalid input raises `ExecutionInputError` before the context opens. Its
-`issues` contain stable validation kinds without rejected values, field paths,
-or rendered validation messages, so a worker can classify and log it without
-persisting application payloads.
-
-`execute()` deliberately supplies only `request` and `context`. A use case that
-requires HTTP-specific `params`, `query`, or `headers` is not portable to this
-entrypoint and fails with `ExecutionError`. Jobs, tasks, and tools use the same
-`request` and `context` convention.
+The function receives a validated `CreateTodo` and the context you provide. If it needs an identity, supply a verified one in the context. HTTP hooks do not run here.
 
 ## Adapt HTTP inputs
 
-After completing [Build a feature](/build-a-feature), the `complete_todo`
-function accepts `params` and `context`. To expose it as a task, add a function
-that receives the same data through `request`:
+The [complete todo endpoint](/build-a-feature) takes `params`. Jobs, tasks and tools pass `request`. A small wrapper lets both call the same function.
 
 ```python
 # app/features/todos/use_cases/complete_todo_from_request.py
@@ -51,7 +39,8 @@ async def complete_todo_from_request(
     return await complete_todo(params=request, context=context)
 ```
 
-Bind the adapter in `app/features/todos/tasks.py`:
+<details id="bind-a-task">
+<summary>Bind the adapter in app/features/todos/tasks.py</summary>
 
 ```python
 from tenchi.tasks import task, task_group
@@ -64,44 +53,11 @@ tasks = task_group(
 )
 ```
 
-Compose this group with the [operational task runner](/tasks#compose-the-runner).
-The adapter can also receive validated input through `execute()` or a matching
-job or tool declaration. Business logic and authorization still run in
-`complete_todo`. If several HTTP inputs are needed, define a request model that
-contains them and unpack it in the adapter.
+</details>
 
-## Set an entrypoint-neutral deadline
+## Manage resources
 
-An HTTP contract's `timeout=` applies only while that contract runs through a
-route. It does not limit the same use case when a tool, job, task, script, or
-direct caller invokes it. Put a deadline around latency-sensitive application
-work when every entrypoint needs the same bound:
-
-```python
-import asyncio
-
-from tenchi.errors import AppError
-
-
-async def answer_question(
-    request: AnswerQuestion,
-    context: AppContext,
-) -> Answer:
-    try:
-        async with asyncio.timeout(25):
-            return await context.answers.generate(question=request.question)
-    except TimeoutError as exc:
-        raise AppError(answer_provider_unavailable) from exc
-```
-
-Declare `answer_provider_unavailable` on every HTTP contract or application
-tool that may expose it. Configure the provider SDK's own connection and
-request timeout below the application deadline so it can close network
-resources before the application maps the failure. A caller may still impose a
-shorter outer deadline, and cancellation must continue to propagate through the
-use case and its cleanup scopes.
-
-## Open a context explicitly
+Use `open_context` when you have a context factory result to enter and clean up.
 
 ```python
 from tenchi.execution import open_context
@@ -111,72 +67,8 @@ async with open_context(create_request_context()) as context:
     result = await execute(rebuild_index, context=context)
 ```
 
-`open_context()` accepts a direct value, an awaitable, or an async context
-manager. This mirrors the server's context behavior, including cleanup for
-transactional or request-scoped resources.
+Use [jobs](/jobs) for queued messages and [tasks](/tasks) for commands an operator runs.
 
-## Observe the use case
+## Set an entrypoint-neutral deadline
 
-Pass the same observer to HTTP composition and direct execution:
-
-```python
-import logging
-
-from tenchi.execution import UseCaseOutcome, execute
-
-
-logger = logging.getLogger("app.operations")
-
-
-def observe_use_case(outcome: UseCaseOutcome) -> None:
-    operation = str(
-        getattr(outcome.use_case, "__name__", type(outcome.use_case).__name__)
-    )
-    logger.info(
-        "use_case.complete",
-        extra={
-            "operation": operation,
-            "entrypoint": outcome.entrypoint,
-            "status": outcome.status,
-            "duration_seconds": outcome.duration_seconds,
-            "completed_at": outcome.completed_at.isoformat(),
-            "error_code": outcome.error_code,
-        },
-    )
-
-
-result = await execute(
-    rebuild_index,
-    context=create_request_context,
-    use_case_observers=(observe_use_case,),
-)
-```
-
-`create_app(use_case_observers=(observe_use_case,))` reports the HTTP path
-through the same `UseCaseOutcome` shape. The observer runs after context
-cleanup, while `duration_seconds` measures only the use-case call and
-`completed_at` records when that call returned or raised.
-
-No outcome is emitted when validation, context acquisition, or a boundary hook
-fails before the use case starts. Observer failures are logged and do not
-replace the use case's result or exception. Keep observers fast or hand work to
-a non-blocking telemetry pipeline because `execute()` waits for them before it
-returns.
-
-## Keep transport concerns outside
-
-The message consumer acknowledges, retries, or dead-letters work. The use case
-owns application behavior. Convert message metadata into application input
-before calling `execute()` rather than passing a queue SDK object into the
-application layer.
-
-Authorization remains in the use case. When a job acts for a user, construct a
-context with verified actor identity and let the same policy checks run.
-
-For durable delivery, idempotent commands, and retry classification, continue
-with [Background jobs](/jobs) and [Retries and background
-work](/reliability). Use `execute()` directly when the caller already owns the
-function identity and no durable name or producer contract is needed. For
-operator-invoked backfills, repairs, replays, and maintenance, use
-[Operational tasks](/tasks)
-to add stable discovery plus result validation around the same use cases.
+A route’s timeout only applies to HTTP. When every caller needs a deadline, bound the work inside the use case with `asyncio.timeout` and handle expiry explicitly.

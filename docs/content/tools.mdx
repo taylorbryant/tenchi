@@ -1,61 +1,26 @@
-import { Callout } from "@/components/callout";
+# Application tools
 
-# Expose use cases as AI tools
+Give a use case a stable name and a typed result so a machine can call it. The application supplies the caller’s identity.
 
-Application tools give an AI runtime or another machine caller a stable name,
-validated input and output, declared errors, and safety metadata for an
-existing use case. The tool boundary does not choose a model provider, agent
-loop, or transport.
+## Set up tools
 
-A `ToolRunner` owns one application lifespan and scoped context per call. It
-validates input before opening either resource and validates the result before
-the context commits.
-
-Result JSON must satisfy its published schema. Payload `format` keywords are
-annotations, with typed format constraints enforced by Pydantic independently
-of optional jsonschema format packages. See [response validation](/responses)
-for the shared format policy.
-
-In Tenchi 0.21 (in development), `tenchi new my_app --with tools` includes
-the empty group, manifest, test, and verification stage from the start.
-
-## Add tools to an existing application
-
-With Tenchi 0.19 or newer, start from the application root:
+For a new app, use `uvx tenchi new my_app --with tools`. In an existing app, preview the files first.
 
 ```shell
 uv run tenchi make capability tools --dry-run --json
-uv run tenchi make capability tools
 ```
 
-The generator creates an empty `app/server/tools.py`, `tools.json`, and
-`tests/test_tool_snapshot.py`. If any destination already exists, it refuses
-the operation; use the declarations and composition examples below to finish
-an existing setup manually.
+If the paths look right, run `uv run tenchi make capability tools`. Add `tools = true` under `[verify]` in `tenchi.toml`.
 
-In your existing `tenchi.toml`, add `tools = true` inside `[verify]`, preserving
-the other stages. For a new feature, `tenchi make feature projects --with tools`
-includes its `tools.py`; for an existing feature, add that module manually.
-Then declare and bind its tools and import the feature group into
-`app/server/tools.py` as shown below.
+## Declare a read operation
 
-After composition, review and accept the manifest, then verify against the
-commit before adoption:
+The use case lists only projects owned by the verified user. Declare every error a caller may handle.
 
-```shell
-uv run tenchi tools --diff tools.json
-uv run tenchi tools --write tools.json
-uv run tenchi check
-uv run tenchi verify --base-ref <commit-before-adoption>
+```python
+async def list_projects(context: AppContext) -> list[Project]:
+    owner = require_owner_scope(context.user)
+    return await context.projects.list_owned_by(owner)
 ```
-
-A baseline without the tools composition module records the manifest as a
-first adoption. The generator supplies discovery and verification setup;
-configure a runner with authenticated context before exposing invocation.
-
-## Declare and bind a tool
-
-Keep the declaration and its binding with the feature:
 
 ```python
 # app/features/projects/tools.py
@@ -80,27 +45,12 @@ tools = tool_group(
 )
 ```
 
-The use case remains an ordinary async function:
+## Provide the caller
 
-```python
-async def list_projects(context: AppContext) -> list[Project]:
-    owner = require_owner_scope(context.user)
-    return await context.projects.list_owned_by(owner)
-```
+Bind a runner to an authenticated user. Safety annotations such as `read_only` describe the operation. Keep authorization checks in the use case.
 
-`tool_handler()` checks the function when the module imports. A tool with a
-request requires exactly annotated `request` and `context` parameters; a tool
-without a request requires only `context`. The return annotation must exactly
-match the declared result.
-
-The same use case may also be bound to an HTTP route. Authentication and
-presentation remain entrypoint concerns while authorization stays inside the
-shared use case.
-
-## Compose an authenticated runner
-
-Combine feature groups at server composition, after the caller's identity has
-been authenticated:
+<details id="runner-in-app-server-tools-py">
+<summary>Runner in app/server/tools.py</summary>
 
 ```python
 from collections.abc import AsyncGenerator
@@ -133,93 +83,19 @@ def create_user_tool_runner(
     )
 ```
 
-The identity is application-owned context, not model-supplied tool input.
-Use cases still call `require_user()` and pure policies because the same
-behavior may run through HTTP, a job, a test, or another future entrypoint.
-
-<Callout type="warning" title="Safety annotations do not authorize calls">
-  `read_only`, `destructive`, `idempotent`, and `open_world` describe expected
-  behavior to a trusted adapter or client. They never replace authentication,
-  application policies, idempotency, quotas, or an approval decision.
-</Callout>
-
-## Call a tool
-
-Pass Python data or raw JSON:
+</details>
 
 ```python
-result = await runner.call(
-    "projects.search",
-)
-
-moved = await runner.call(
-    "tasks.move",
-    input_json="""{
-      "task_id": "task_123",
-      "status": "done",
-      "expected_version": 4,
-      "idempotency_key": "agent-run_456"
-    }""",
-)
+runner = create_user_tool_runner(database_path=path, user=user)
+projects = await runner.call("projects.search")
 ```
 
-Input validation happens before lifespan or context acquisition. Output
-validation happens inside the context scope, so a result-contract violation
-can roll back transactional writes. Cancellation passes through the use case
-and both cleanup scopes.
+## Handle invalid input
 
-`ToolRunner` does not add a per-call timeout, and an HTTP contract's timeout
-does not apply here. Put a shared application deadline in the use case or its
-provider adapter when the operation must be bounded through HTTP, tools, and
-MCP. See [set an entrypoint-neutral deadline](/execution#set-an-entrypoint-neutral-deadline).
+Catch `ToolInputError` before reporting validation issues. It exposes the tool name and issue types without rejected values or validator messages. An undeclared failure becomes `ToolInvocationError`.
 
-Pass `use_case_observers=` to `create_tool_runner()` to receive the normal
-payload-safe `UseCaseOutcome` with `entrypoint="tool"`.
-
-## Declare caller-visible errors
-
-List every `ErrorDef` that a caller may receive:
-
-```python
-move_task_tool = tool(
-    "tasks.move",
-    request=MoveTaskInput,
-    result=Task,
-    description="Move one visible task to another workflow status.",
-    errors=(
-        unauthorized,
-        task_not_found,
-        forbidden,
-        precondition_failed,
-        IDEMPOTENCY_CONFLICT,
-        IDEMPOTENCY_IN_PROGRESS,
-        RATE_LIMITED,
-    ),
-    destructive=True,
-    idempotent=True,
-    open_world=False,
-)
-```
-
-| Failure | Runner behavior |
-| --- | --- |
-| Invalid input | Raises `ToolInputError` before resources open |
-| Unknown name | Raises `ToolNotFoundError` |
-| Declared `AppError` | Preserves the declared application error |
-| Undeclared `AppError` | Raises generic `ToolInvocationError` with the original error as its cause |
-| Unexpected exception | Raises the same generic `ToolInvocationError` |
-| Invalid result | Raises `ToolResultError` before context commit |
-| Cancellation | Propagates cancellation through cleanup |
-
-Catch `ToolInputError` from `tenchi.tools` when adapting `ToolRunner.call()`
-to another transport. If you previously caught Pydantic's `ValidationError`,
-update that handler. The exception exposes `name` and `issues`. Each issue
-contains only a type code such as `int_parsing`. Rejected values, field paths,
-and validator messages stay out of the report. Application MCP continues to
-return `invalid_input` for these failures.
-
-When upgrading from 0.19, update any calls to `exc.errors()` as well. A
-transport can translate the safe issue types into its own validation response.
+<details id="read-validation-issue-types">
+<summary>Read validation issue types</summary>
 
 ```python
 from typing import Any
@@ -234,107 +110,19 @@ async def move(runner: ToolRunner, arguments: dict[str, Any]) -> Any:
         return {"tool": exc.name, "issues": [issue["type"] for issue in exc.issues]}
 ```
 
-The generic invocation error contains the tool name but no exception message,
-details, request, or result.
+</details>
 
-## Inspect the portable manifest
-
-Use `tool_manifest()` when an adapter or a test needs deterministic discovery:
-
-```python
-from tenchi.tools import tool_manifest
-
-manifest = tool_manifest(tools)
-```
-
-The versioned manifest sorts tools and errors by stable name. Each entry
-contains the description, input and output JSON Schemas, declared error codes
-and messages, and all four safety annotations. A no-input tool receives an
-empty object input schema; callers may either omit input or pass `{}`.
-
-`tool()` validates, converts to JSON, and retains both schemas when the
-declaration is built. Invalid custom schemas therefore fail during composition,
-and repeated manifest calls return the same schema.
-
-`TOOL_MANIFEST_VERSION` identifies the portable manifest contract. Tenchi
-uses a new version for breaking changes rather than silently changing an
-adapter's assumptions.
-
-The manifest describes registered application tools without including Python
-functions, context values, invocation inputs, or results. It does publish
-application-supplied descriptions, error messages, and schema metadata such as
-defaults and examples. Do not put credentials or sensitive data in those
-declarations.
-
-## Protect the contract in version control
-
-Write the composed manifest from the application root:
-
-```shell
-uv run tenchi tools --write tools.json
-```
-
-Once `app/server/tools.py` exists, `tenchi check` compares the generated
-manifest with `tools.json` so an unrecorded contract change fails locally and
-in CI. Declare `tools = true` under `[verify]` in `tenchi.toml` in the same
-change. Starting in 0.21, `check` flags a missing tools entry in that file.
-`tenchi verify` treats the missing historical `tools.json` as a first adoption when the
-module did not exist at the baseline. Before accepting a changed
-snapshot, classify it against the current file:
+## Review the manifest
 
 ```shell
 uv run tenchi tools --diff tools.json
-uv run tenchi tools --write tools.json
 ```
 
-For pull requests, compare with a historical baseline even when the branch
-also updates `tools.json`:
+After reviewing the changes, update the snapshot.
 
 ```shell
-uv run tenchi tools \
-  --diff-ref origin/main \
-  --snapshot tools.json
+uv run tenchi tools --write tools.json
+uv run tenchi check
 ```
 
-If the tools composition module existed at the baseline but its first snapshot
-did not, explicitly authorize `tools --diff-ref <ref> --allow-missing-baseline`
-or `verify --base-ref <ref> --allow-missing-tool-baseline` for that adoption.
-Require a `tool manifest baseline` metadata change in the report. The override
-does not bypass malformed snapshots, invalid refs, or current snapshot drift;
-do not use it to bypass an existing snapshot at a renamed or mistyped path.
-
-The compatibility report classifies changes against the historical manifest:
-
-- removing or renaming a tool is breaking;
-- narrowing accepted input is breaking;
-- widening possible output is breaking;
-- adding a caller-visible application error is breaking;
-- changing a safety annotation in the less-safe direction is breaking;
-- adding a tool or making a contract provably safer is additive;
-- descriptions and error messages are metadata.
-
-Breaking and unknown changes exit non-zero. Use `--diff-format json` when an
-agent or CI system needs the versioned report. `tenchi tools --json` returns
-the current registered manifest in a versioned result without writing a file.
-
-`tenchi map` includes tool nodes, their feature ownership, safety details,
-registration state, and exact bindings to use cases. This lets an agent
-find both the contract and the behavior it exposes before editing either one.
-
-## Connect a transport
-
-Use the manifest for discovery and call `ToolRunner.call()` from the SDK's tool
-callback. The adapter remains responsible for:
-
-- authenticating the caller and constructing the appropriate app context;
-- deciding which registered tools that caller may discover;
-- applying approval policy before state-changing calls;
-- mapping declared errors into the transport's error shape;
-- propagating cancellation and trace context.
-
-For MCP clients, [`create_tool_mcp_server()`](/tool-mcp) maps schemas and
-failures, propagates cancellation, and invokes callbacks for authentication,
-visibility, and approval policy.
-
-`tenchi mcp` is a different server: it lets an agent inspect and validate
-a Tenchi repository. It does not expose the application's `ToolGroup`.
+To publish these tools to clients, use [Application MCP](/tool-mcp).

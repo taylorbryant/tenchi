@@ -1,30 +1,20 @@
-import { Callout } from "@/components/callout";
+# Background jobs
 
-# Dispatch validated background jobs
+A job gives a queued message a stable name and a typed payload. Your queue handles storage, retries and acknowledgments.
 
-Tenchi validates the message boundary between a producer and consumer without
-becoming a queue. Your infrastructure still owns persistence, claiming,
-acknowledgement, retries, backoff, concurrency, and dead letters.
+## Set up jobs
 
-## Set up the application
-
-With Tenchi 0.21 (in development), create a new app with `tenchi new my_app
---with jobs`. In an existing app without jobs, preview and then create the
-server group, empty manifest, and snapshot test.
+For a new app, use `uvx tenchi new my_app --with jobs`. In an existing app, preview the files first.
 
 ```shell
 uv run tenchi make capability jobs --dry-run --json
-uv run tenchi make capability jobs
 ```
 
-For an existing app, set `jobs = true` in the `[verify]` table of
-`tenchi.toml` yourself. The generator leaves existing files intact. If
-you already have a group or use an earlier release, follow the manual
-registration and snapshot steps below.
+If the paths look right, run `uv run tenchi make capability jobs`. Add `jobs = true` under `[verify]` in `tenchi.toml`.
 
-## Declare the message
+## Declare a message
 
-Keep the stable name and payload type with the feature that owns the event:
+Define `MemberAdded` in your project schemas with `project_id`, `project_name` and `user_id`. Keep the job name stable while older messages can reach a worker.
 
 ```python
 # app/features/projects/jobs.py
@@ -41,13 +31,9 @@ member_added_job = job(
 )
 ```
 
-Changing a job name or payload can strand messages already stored in a queue.
-Treat both as durable wire contracts. Introduce a new name when a consumer
-cannot safely read both payload versions.
+## Enqueue it
 
-## Validate before enqueueing
-
-Build a `JobMessage` before handing data to an outbox or queue port:
+`job_message` validates the payload before it goes into the [outbox](/reliability). Save the message and the business change in one transaction.
 
 ```python
 from tenchi.jobs import job_message
@@ -67,38 +53,28 @@ await context.outbox.enqueue(
 )
 ```
 
-`job_message()` validates Python input, emits compact JSON bytes, and confirms
-that the bytes satisfy the schema published in `jobs.json` and can be read back
-strictly by the declared consumer type. A useful queue port
-therefore stays transport-shaped:
+## Handle delivery
+
+Bind a use case in `app/server/jobs.py`. Give the dispatcher a fresh context for each delivery.
+
+<details id="notification-use-case">
+<summary>Notification use case</summary>
 
 ```python
-from typing import Protocol
-
-
-class Outbox(Protocol):
-    async def enqueue(self, *, job: str, payload_json: bytes) -> None: ...
+async def notify_member_added(
+    request: MemberAdded,
+    context: AppContext,
+) -> None:
+    await context.notifications.record(
+        user_id=request.user_id,
+        message=f"You joined {request.project_name}",
+    )
 ```
 
-The consumer must recover the original validated value with the same Python
-types. `job_message()` raises `JobBindingError` for a different wire shape or
-a lossy transformation. For example, a serializer that rounds a number or
-masks a `SecretStr` can still produce valid JSON while losing the input.
-Use a durable identifier to look up sensitive data in the worker.
+</details>
 
-Payload `format` keywords are annotations; Pydantic enforces typed format
-constraints. Optional jsonschema format packages do not change which messages
-can be enqueued. Use `AwareDatetime` for a required timezone; plain `datetime`
-also accepts naive values. Schema assertions and strict consumer revalidation
-remain enabled.
-
-The job payload carries application facts. Delivery metadata such as message
-ids, trace ids, attempt counts, scheduled time, and queue partition belongs in
-your infrastructure envelope, not in every business payload.
-
-## Bind the consumer
-
-Bind declarations to plain async use cases at the composition root:
+<details id="server-registration">
+<summary>Server registration</summary>
 
 ```python
 # app/server/jobs.py
@@ -115,29 +91,7 @@ jobs = job_group(
 dispatcher = create_job_dispatcher(jobs=jobs)
 ```
 
-The handler must accept `request` and `context`. Its request and return
-annotations must exactly match the job declaration, so bad wiring fails when
-the application imports:
-
-```python
-async def notify_member_added(
-    request: MemberAdded,
-    context: AppContext,
-) -> None:
-    await context.notifications.record(
-        user_id=request.user_id,
-        message=f"You joined {request.project_name}",
-    )
-```
-
-`job_group()` rejects duplicate names. Put every registered group in
-`app/server/jobs.py`; `tenchi map` then shows job nodes and their handler
-bindings.
-
-## Dispatch one delivery
-
-After your worker claims a message and creates its unit-of-work context,
-dispatch the raw stored JSON:
+</details>
 
 ```python
 await dispatcher.dispatch(
@@ -147,96 +101,19 @@ await dispatcher.dispatch(
 )
 ```
 
-The dispatcher:
+Acknowledge after commit. Make repeated deliveries safe.
 
-1. rejects unknown names before opening the supplied context;
-2. validates JSON before the handler runs;
-3. invokes the handler through the shared use-case observer boundary;
-4. validates the result before the context exits successfully.
-
-If you pass an async context manager or factory, result validation happens
-before its successful exit, so an invalid result can still roll back the unit
-of work. Passing a ready context leaves commit and rollback with the caller.
-
-`JobDispatcher` does not choose an execution timeout. The worker should apply a
-bounded delivery deadline, while a use case that needs the same limit in every
-entrypoint should enforce an [entrypoint-neutral application
-deadline](/execution#set-an-entrypoint-neutral-deadline). Cancellation must
-still reach the dispatcher so the context can roll back before the worker
-releases or retries the claim.
-
-| Failure | Typical worker decision |
-| --- | --- |
-| `JobNotFoundError` | Dead-letter; deploying the correct consumer may make a later replay possible |
-| `JobPayloadError` | Dead-letter; its payload-safe issues identify why the stored message does not match the declared request |
-| `JobResultError` | Roll back and dead-letter; the handler violates its result contract |
-| `AppError` | Decide from the stable application error code |
-| Cancellation | Release or roll back the claim and stop promptly |
-| Dependency or transport failure | Roll back, apply bounded backoff, and retry |
-
-<Callout type="warning" title="Dispatch does not acknowledge a queue message">
-  Commit application writes and acknowledgement together when your queue or
-  outbox supports it. A worker can still crash after an external service
-  accepts work but before acknowledgement commits, so consumers must be
-  idempotent or use a downstream idempotency key.
-</Callout>
-
-## Observe handlers
-
-Pass `use_case_observers=` to `create_job_dispatcher()`. Each
-`UseCaseOutcome.entrypoint` is `"job"` and contains only the use-case identity,
-status, duration, UTC completion time, and stable application error code. Queue
-latency, attempt number, message id, and dead-letter state remain worker
-telemetry because the dispatcher never owns them.
-
-## Protect stored messages with a snapshot
-
-After registering a job, review `uv run tenchi jobs --diff jobs.json` if a
-snapshot exists, including an empty generated manifest. When you accept
-the change, write the canonical manifest.
-
-```shell
-uv run tenchi jobs --write jobs.json
-```
-
-The manifest contains stable names, descriptions, and input JSON Schemas. It
-never contains queued payloads or handler results. Commit `jobs.json`, then
-check exact drift locally and in CI (`tenchi check` runs this step once
-`app/server/jobs.py` exists, and `jobs = true` under `[verify]` in
-`tenchi.toml`, declared in the same change, makes `tenchi verify` enforce the
-historical comparison). Starting in 0.21, `check` also flags a missing jobs
-entry in that file.
-
-```shell
-uv run tenchi jobs --check jobs.json
-```
-
-Before accepting a changed snapshot, compare it with the current file or a Git
-baseline:
+## Review the message format
 
 ```shell
 uv run tenchi jobs --diff jobs.json
-uv run tenchi jobs --diff-ref origin/main --snapshot jobs.json
 ```
 
-When adopting the manifest for the first time and the selected Git ref truly
-predates `jobs.json`, add `--allow-missing-baseline` to that one `--diff-ref`
-comparison. The report records the missing baseline as metadata. Future
-comparisons fail if the historical file is absent. `tenchi verify` needs no
-override when `app/server/jobs.py` itself did not exist at the baseline.
+After reviewing the changes, update the snapshot.
 
-Removing a job or narrowing the payloads its consumer accepts is breaking.
-Adding a job or widening accepted payloads is additive; description-only
-changes are metadata. Changes the analyzer cannot prove safe require review.
-If a breaking payload change is intentional, declare a new job name so workers
-can continue consuming messages stored under the old contract during rollout.
+```shell
+uv run tenchi jobs --write jobs.json
+uv run tenchi check
+```
 
-Compatibility is directional: it proves that the new consumer accepts messages
-valid under the historical manifest. Deploy that consumer before producers can
-enqueue the new shape. If rollback must restore an older consumer after new
-messages exist, keep the emitted shape acceptable to both versions or use a new
-job name.
-
-Continue with [Retries and background work](/reliability) to connect typed
-producer messages and registered dispatchers to a transactional outbox,
-rollback rules, dead-lettering, and worker-owned retries.
+Removing a job or narrowing its input can strand older messages. Deploy compatible consumers before producers.

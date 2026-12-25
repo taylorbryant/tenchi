@@ -1,37 +1,31 @@
-import { Callout } from "@/components/callout";
+# Configuration
 
-# Load configuration and secrets
+Load settings once at startup. Give each adapter only the values it uses.
 
-Load configuration once at the composition root, validate it before the
-application accepts traffic, and pass the resulting values into resource
-factories. Use cases and adapters should not read environment variables
-directly.
+## Read the environment
 
-<Callout title="Runtime settings and verification policy are separate">
-  This page covers values the running application consumes. The repository's
-  `tenchi.toml` does not hold runtime settings or secrets; it declares which
-  evidence [`tenchi verify`](/cli#verify-a-completed-change) must produce before
-  a change is complete.
-</Callout>
-
-## Define a validated settings model
-
-Pydantic is already a Tenchi dependency, so a small application can validate
-its environment without another package:
+For a PostgreSQL app, validate the connection URL, secret and timeout in `app/server/settings.py`.
 
 ```python
 import os
 from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, PostgresDsn, SecretStr, field_validator
 
 
 class Settings(BaseModel):
     environment: Literal["development", "staging", "production"]
-    database_url: str = Field(min_length=1)
+    database_url: PostgresDsn
     auth_secret: SecretStr
-    request_timeout_seconds: float = Field(default=10.0, gt=0)
+    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+
+    @field_validator("auth_secret")
+    @classmethod
+    def require_secret(cls, secret: SecretStr) -> SecretStr:
+        if not secret.get_secret_value().strip():
+            raise ValueError("APP_AUTH_SECRET must not be blank")
+        return secret
 
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
@@ -48,86 +42,18 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     )
 ```
 
-Call `load_settings()` while composing the application. A missing database URL,
-missing secret, invalid environment name, or non-positive timeout then stops
-startup with a Pydantic validation error.
+Call `load_settings()` when composing the server. The timeout defaults to 10 seconds. Pass `str(settings.database_url)` to drivers that expect a string.
 
-For layered files, cloud secret managers, or custom settings sources, use a
-dedicated package such as `pydantic-settings`. Keep the result as one typed
-application value regardless of where the values came from.
+## Keep secrets out of logs
 
-## Wire settings into lifespan
+`SecretStr` masks the secret in ordinary displays. Keep settings, connection strings and raw validation errors out of logs.
 
-Process-scoped resources should receive only the settings they need:
+## Test the configuration
 
-```python
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
+Pass a dictionary instead of changing the process environment.
 
-from app.infra.database import DatabasePool, open_database_pool
-from app.infra.tokens import TokenVerifier
-
-
-@dataclass(frozen=True, slots=True)
-class Runtime:
-    database: DatabasePool
-    tokens: TokenVerifier
-
-
-settings = load_settings()
-
-
-@asynccontextmanager
-async def lifespan() -> AsyncIterator[Runtime]:
-    database = await open_database_pool(settings.database_url)
-    tokens = TokenVerifier(settings.auth_secret.get_secret_value())
-    try:
-        yield Runtime(database=database, tokens=tokens)
-    finally:
-        await database.close()
-```
-
-The object yielded by lifespan is passed to a one-argument context factory.
-That factory creates request-scoped repositories from the pool and makes the
-token verifier available to the authentication hook through the context.
-
-Keep configuration out of `AppContext` unless a use case genuinely needs a
-value as application input. Database URLs, credentials, telemetry endpoints,
-and SDK options are wiring concerns; the constructed ports belong in context.
-
-## Treat secrets as capabilities
-
-- Store production secrets in the platform's secret manager, not in the
-  repository, image, or generated OpenAPI document.
-- Use `SecretStr` or an equivalent wrapper so accidental representations are
-  redacted.
-- Call `get_secret_value()` only where a concrete client is constructed.
-- Pass a verifier or service port into context instead of passing the raw
-  secret through application code.
-- Rotate secrets through the deployment platform. If rotation must happen
-  without restart, put the refresh behavior behind a port rather than reading
-  the environment on each request.
-
-<Callout type="warning" title="Do not log the environment mapping">
-  Request headers can also contain credentials. Log selected, redacted fields
-  rather than serializing settings, `os.environ`, or complete header maps.
-</Callout>
-
-## Separate deploy-time and runtime configuration
-
-Deploy-time values select infrastructure and security policy: database URLs,
-issuer metadata, trusted hosts, CORS origins, telemetry exporters, and feature
-rollout configuration. Runtime request data belongs in validated contract
-inputs or authenticated identity.
-
-Changing a deploy-time value should create a new process generation. This
-makes rollbacks predictable and lets readiness checks verify the exact
-resources that generation opened.
-
-## Test configuration failures
-
-Pass a plain mapping to `load_settings()` in tests:
+<details id="test-a-missing-or-invalid-setting">
+<summary>Test a missing or invalid setting</summary>
 
 ```python
 import pytest
@@ -144,5 +70,6 @@ def test_requires_the_auth_secret() -> None:
         )
 ```
 
-Test the model separately from resource-opening integration tests. A unit test
-should not need the process environment or a secret manager.
+</details>
+
+Keep [preflight checks](/preflight) separate. A valid setting alone cannot tell you whether the database accepts connections.
