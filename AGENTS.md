@@ -104,6 +104,8 @@ conversation history. Apply these defaults to implementation and review:
     use-case bindings, lifecycle-aware execution, and deterministic manifests.
   - `evaluations.py` — provider-neutral typed evaluation cases, metrics,
     lifecycle-aware execution, timeouts, budgets, and redacted outcomes.
+    `_evaluation_bindings.py` validates callable signatures and case schemas
+    and isolates case inputs.
   - `mcp.py` — the optional authenticated application MCP adapter over a
     registered tool group; applications own identity, visibility, and approval.
   - `openapi.py` — OpenAPI 3.1 generation (`openapi_schema` is a pure
