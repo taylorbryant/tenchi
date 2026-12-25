@@ -4,7 +4,7 @@ Give Alice and Bob separate lists. A missing token should return `401`. Bob shou
 
 ## Start with a fresh database
 
-Finish [Add an endpoint](/build-a-feature). Commit that version and record its baseline.
+Start with the [completion endpoint](/build-a-feature). If you skipped the quickstart, copy its [`CreateTodo` model and imports](/getting-started#trim-the-title) into `schemas.py` and keep `CompleteTodoParams`. Commit this version and record its baseline.
 
 ```shell
 git add .
@@ -272,7 +272,7 @@ from ..schemas import CreateTodo, Todo
 
 async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
     scope = require_owner_scope(context.user)
-    return await context.todos.create(scope, title=request.title.strip())
+    return await context.todos.create(scope, title=request.title)
 ```
 
 </details>
@@ -571,6 +571,8 @@ async def test_owners_are_isolated_across_a_restart(tmp_path: Path) -> None:
     complete_url = f"/todos/{created.body.id}/complete"
 
     async with open_http(build_app(database_path)) as http:
+        blank = await http.post("/todos", headers=ALICE_HEADERS, json={"title": "   "})
+        assert blank.status_code == 422
         assert (await http.get("/todos", headers=BOB_HEADERS)).json() == []
         for url in (complete_url, "/todos/missing/complete"):
             rejected = await http.patch(url, headers=BOB_HEADERS)

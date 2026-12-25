@@ -18,10 +18,14 @@ Import it in the contract and set `errors=(todo_not_found,)`. For a shared failu
 
 ## Raise it in the use case
 
-Import `AppError` from `tenchi.errors`. For a repository with a `get` method, handle a missing result explicitly.
+For the [path and header example](/contracts#path-and-header-example), accept both inputs. Import `AppError` from `tenchi.errors` and add `get` to the repository port and adapters.
 
 ```python
-async def get_todo(params: GetTodoParams, context: AppContext) -> Todo:
+async def get_todo(
+    params: GetTodoParams,
+    headers: RequestHeaders,
+    context: AppContext,
+) -> Todo:
     todo = await context.todos.get(params.todo_id)
     if todo is None:
         raise AppError(todo_not_found, details={"todo_id": params.todo_id})

@@ -4,21 +4,28 @@ Load settings once at startup. Give each adapter only the values it uses.
 
 ## Read the environment
 
-For example, validate the database URL and timeout in `app/server/settings.py`.
+For a PostgreSQL app, validate the connection URL, secret and timeout in `app/server/settings.py`.
 
 ```python
 import os
 from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, PostgresDsn, SecretStr, field_validator
 
 
 class Settings(BaseModel):
     environment: Literal["development", "staging", "production"]
-    database_url: str = Field(min_length=1)
+    database_url: PostgresDsn
     auth_secret: SecretStr
-    request_timeout_seconds: float = Field(default=10.0, gt=0)
+    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+
+    @field_validator("auth_secret")
+    @classmethod
+    def require_secret(cls, secret: SecretStr) -> SecretStr:
+        if not secret.get_secret_value().strip():
+            raise ValueError("APP_AUTH_SECRET must not be blank")
+        return secret
 
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
@@ -35,11 +42,11 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     )
 ```
 
-Call `load_settings()` when composing the server. An invalid timeout should stop startup before a request arrives.
+Call `load_settings()` when composing the server. The timeout defaults to 10 seconds. Pass `str(settings.database_url)` to drivers that expect a string.
 
 ## Keep secrets out of logs
 
-Use `SecretStr` to mask ordinary displays. Avoid printing the environment, connection strings or raw validation errors. Read the underlying secret only when constructing the adapter.
+`SecretStr` masks the secret in ordinary displays. Keep settings, connection strings and raw validation errors out of logs.
 
 ## Test the configuration
 

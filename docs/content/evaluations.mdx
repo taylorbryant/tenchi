@@ -4,7 +4,9 @@ Measure a use case against named examples. Keep model calls separate from routin
 
 ## Define one testable expectation
 
-For a refund answer, check whether it includes “30 days”. Score each answer from 0 to 1. Set a minimum score and a timeout for each case.
+Score a refund answer `1` if it includes “30 days” and `0` otherwise. The threshold applies to the **average score** across cases. At `0.9`, nine hits out of ten pass. The 20-second timeout applies to each case.
+
+Use the [support feature’s answer generator](/ai#call-a-provider). Add `answers: AnswerGenerator` to `AppContext` and supply the adapter in `create_context`.
 
 <details id="case-evaluator-and-metric-in-app-features-support-evaluations-py">
 <summary>Case, evaluator and metric in app/features/support/evaluations.py</summary>
@@ -105,10 +107,15 @@ runner = create_evaluation_runner(
 
 ## Run the evaluation
 
-List the cases first. Run the named suite only when you are ready to use the configured provider.
+List registered evaluations, case counts and metrics.
 
 ```shell
 uv run tenchi eval list
+```
+
+Run the suite when you’re ready to use the configured provider.
+
+```shell
 uv run tenchi eval run support.answer_quality --json
 ```
 

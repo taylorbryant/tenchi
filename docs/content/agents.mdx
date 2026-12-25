@@ -13,10 +13,10 @@ BASE_REF=$(git rev-parse HEAD)
 Give your agent this prompt.
 
 ```text
-Read AGENTS.md. Reject todo titles made entirely of spaces.
-Add a test for a rejected title and one for a valid title.
-Inspect the todos feature first. Show me any API changes
-before updating snapshots. Run tenchi check when finished.
+Read AGENTS.md and inspect the todos feature. Limit titles
+to 120 characters. Test that 120 characters pass and 121 fail.
+Show me the OpenAPI diff before updating the snapshot.
+Run tenchi check when finished.
 ```
 
 ## Inspect and preview
@@ -44,7 +44,7 @@ uv run tenchi check --json
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-Look for a test that actually sends spaces. Rejecting input that used to work can break callers. Review [compatibility](/openapi) before accepting any snapshot change.
+Check both boundary cases. Adding `maxLength: 120` narrows the accepted input. Even after you approve the snapshot and `check` passes, expect `verify` to flag the [compatibility change](/openapi) against the original commit.
 
 A passing result records checks and compatibility against that commit. You decide whether the assertions cover the task. A [change plan](/change-plans) also checks the wiring and execution of a generated test.
 

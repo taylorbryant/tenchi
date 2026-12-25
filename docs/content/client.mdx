@@ -42,29 +42,34 @@ Catch `AppError` for a declared error. Pass any group-level definitions to `Clie
 
 ## Retry a logical call
 
-Retries require a policy. Choose stable error codes where possible. A selected raw status retries every response with that status.
+Use `retry_on` for error codes declared by the contract or client. Use `retry_on_statuses` to retry any failure with a selected HTTP status. This example supplies the `X-API-Version` header required by the [read contract](/contracts#path-and-header-example).
 
 <details id="example-policy-for-a-read">
 <summary>Example policy for a read</summary>
 
 ```python
+from tenchi.client import Client
 from tenchi.retries import retry_policy
 
+from app.features.todos.contracts import get_todo_contract
+from app.features.todos.schemas import GetTodoParams, RequestHeaders, Todo
 
 dependency_retry = retry_policy(
     max_attempts=3,
-    retry_on=("TEMPORARILY_UNAVAILABLE",),
     retry_on_statuses=(502, 503, 504),
     base_delay_seconds=0.2,
     max_delay_seconds=2,
     total_timeout_seconds=5,
 )
 
-todo = await client.call(
-    get_todo_contract,
-    params=GetTodoParams(todo_id=todo_id),
-    retry=dependency_retry,
-)
+
+async def fetch_todo(client: Client, todo_id: str) -> Todo:
+    return await client.call(
+        get_todo_contract,
+        params=GetTodoParams(todo_id=todo_id),
+        headers=RequestHeaders.model_validate({"X-API-Version": "1"}),
+        retry=dependency_retry,
+    )
 ```
 
 </details>

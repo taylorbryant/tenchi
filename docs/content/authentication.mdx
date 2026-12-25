@@ -33,12 +33,13 @@ def create_bearer_hook(tokens: TokenDirectory) -> Hook:
     return authenticate
 ```
 
-Register the hook and include `unauthorized` in the protected route group’s errors.
+Include `unauthorized` in the protected route group’s errors. Register the hook in the starter’s [`build_app`](/server#build-the-application) and keep its database lifespan.
 
 ```python
-app = create_app(
+return create_app(
     routes=routes,
     context_factory=create_context,
+    lifespan=create_lifespan(database_path),
     hooks=(create_bearer_hook(tokens),),
 )
 ```

@@ -28,9 +28,18 @@ Keep the returned `plan_id` with your task, outside the edited files.
 
 ## Finish the code
 
-Implement the function and replace the failing test. Remove both `# tenchi: incomplete` markers. Keep the test name and call the imported use case directly. Register the route in `routes.py`.
+Implement the function and replace the failing test. Remove both `# tenchi: incomplete` markers. Keep the test name and call the imported use case directly.
+
+Bind the route in the feature’s `routes.py` and include its group in `app.server.routes:api_routes`. Review the [OpenAPI changes](/openapi) against the saved snapshot.
 
 ```shell
+uv run tenchi openapi --diff openapi.json
+```
+
+Once you accept the changes, update the snapshot so the tests and `check` compare against the new API.
+
+```shell
+uv run tenchi openapi --write openapi.json
 uv run tenchi check --json
 ```
 

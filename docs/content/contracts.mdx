@@ -4,13 +4,15 @@ Describe one HTTP operation in `contracts.py`. Tenchi uses that declaration to v
 
 ## Define the data
 
+The starter requires at least one character. Keep the [quickstart’s whitespace rule](/getting-started#trim-the-title) if you’ve added it.
+
 ```python
 # app/features/todos/schemas.py
 from pydantic import BaseModel, Field
 
 
 class CreateTodo(BaseModel):
-    title: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1)
 
 
 class Todo(BaseModel):
@@ -58,13 +60,28 @@ Use `Field(alias="X-API-Version")` to give a Python field its wire name. Path fi
 <details id="path-and-header-example">
 <summary>Path and header example</summary>
 
+Add the models and contract to the existing files. Merge the imports with the ones already there.
+
 ```python
+# app/features/todos/schemas.py
+from pydantic import BaseModel, Field
+
+
 class GetTodoParams(BaseModel):
     todo_id: str
 
 
 class RequestHeaders(BaseModel):
     api_version: str = Field(alias="X-API-Version")
+```
+
+```python
+# app/features/todos/contracts.py
+from tenchi.contracts import contract
+
+from app.shared.errors import todo_not_found
+
+from .schemas import GetTodoParams, RequestHeaders, Todo
 
 
 get_todo_contract = contract(
@@ -73,6 +90,7 @@ get_todo_contract = contract(
     params=GetTodoParams,
     headers=RequestHeaders,
     response=Todo,
+    errors=(todo_not_found,),
 )
 ```
 

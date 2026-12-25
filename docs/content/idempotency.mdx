@@ -4,7 +4,9 @@ When a client times out after a write, retrying with the same key should return 
 
 ## Declare the key
 
-Require a nonempty `Idempotency-Key` header. Set `idempotency_key=True` and declare both standard errors.
+Require a nonempty `Idempotency-Key` header and set `idempotency_key=True`. Declare the two idempotency errors and any [errors](/errors) your access checks can raise.
+
+This example uses [Taskboard’s shared errors](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/shared/errors.py) for missing identity (`401`), denied writes (`403`) and missing projects (`404`). If a route group already declares an error, omit it here and pass it to `Client(errors=...)`.
 
 <details id="task-creation-contract">
 <summary>Task creation contract</summary>
@@ -17,6 +19,8 @@ from tenchi.idempotency import (
     IDEMPOTENCY_CONFLICT,
     IDEMPOTENCY_IN_PROGRESS,
 )
+
+from app.shared.errors import forbidden, project_not_found, unauthorized
 
 
 class CreateTaskHeaders(BaseModel):
@@ -35,7 +39,13 @@ create_task_contract = contract(
     response=Task,
     status=201,
     idempotency_key=True,
-    errors=(IDEMPOTENCY_CONFLICT, IDEMPOTENCY_IN_PROGRESS),
+    errors=(
+        unauthorized,
+        forbidden,
+        project_not_found,
+        IDEMPOTENCY_CONFLICT,
+        IDEMPOTENCY_IN_PROGRESS,
+    ),
 )
 ```
 

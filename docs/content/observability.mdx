@@ -10,13 +10,19 @@ uv add "tenchi[otel]" opentelemetry-sdk
 
 ## Observe the server
 
+Create the observers once. In [`build_app`](/server#build-the-application), keep the starter’s lifespan and add both observers.
+
 ```python
 from tenchi.opentelemetry import create_opentelemetry_observers
 
 telemetry = create_opentelemetry_observers()
-app = create_app(
+```
+
+```python
+return create_app(
     routes=routes,
     context_factory=create_context,
+    lifespan=create_lifespan(database_path),
     observers=(telemetry.request,),
     use_case_observers=(telemetry.use_case,),
 )
@@ -29,22 +35,10 @@ Configure the SDK provider and exporter in your application. Flush them during s
 Track the logical client call with `telemetry.client` and each attempt with `telemetry.client_attempt`. A successful call with several attempts can explain an increase in latency.
 
 <details id="server-and-outbound-client-example">
-<summary>Server and outbound client example</summary>
+<summary>Use the same observers in an outbound client</summary>
 
 ```python
 from tenchi.client import Client
-from tenchi.opentelemetry import create_opentelemetry_observers
-from tenchi.server import create_app
-
-
-telemetry = create_opentelemetry_observers()
-
-app = create_app(
-    routes=routes,
-    context_factory=create_context,
-    observers=(telemetry.request,),
-    use_case_observers=(telemetry.use_case,),
-)
 
 async with Client(
     base_url="https://inventory.example.com",

@@ -1,4 +1,4 @@
-"""Execute documentation examples that protect identity and process health."""
+"""Exercise documented changes in generated applications."""
 
 import json
 import re
@@ -42,9 +42,69 @@ def _passes(root: Path, *args: str) -> str:
     return result.stdout
 
 
-def test_secure_todos_tutorial(tmp_path: Path) -> None:
+def _starter(root: Path) -> None:
     for name, content in app_files("my_app").items():
-        _write(tmp_path, name, content)
+        _write(root, name, content)
+
+
+def _quickstart_schema(root: Path) -> None:
+    schema = next(
+        block
+        for block in _blocks("getting-started.mdx")
+        if "class CreateTodo(" in block
+    )
+    _write(root, "app/features/todos/schemas.py", schema)
+
+
+def test_quickstart_rejects_blank_titles_before_saving(tmp_path: Path) -> None:
+    _starter(tmp_path)
+    test = next(
+        block
+        for block in _blocks("getting-started.mdx")
+        if "async def test_todo_titles(" in block
+    )
+    tests = tmp_path / "tests/test_http.py"
+    tests.write_text(tests.read_text() + "\n\n" + test)
+    args = ("-m", "pytest", "-q", "tests/test_http.py", "-k", "test_todo_titles")
+    before = _run(tmp_path, *args)
+    assert before.returncode == 1 and "201 == 422" in before.stdout, before.stdout
+    _quickstart_schema(tmp_path)
+    _passes(tmp_path, *args)
+    _passes(tmp_path, "-m", "tenchi.cli", "openapi", "--check", "openapi.json")
+
+
+def test_change_plan_reviews_snapshot_before_writing_and_checking(
+    tmp_path: Path,
+) -> None:
+    _starter(tmp_path)
+    routes = tmp_path / "app/server/routes.py"
+    routes.write_text(
+        routes.read_text().replace(
+            "route_group(todo_routes)",
+            'route_group(todo_routes, health_route(path="/ready"))',
+        )
+    )
+    source = (CONTENT / "change-plans.mdx").read_text()
+    commands = re.findall(r"^uv run tenchi (openapi .+|check .+)$", source, re.M)
+    assert commands == [
+        "openapi --diff openapi.json",
+        "openapi --write openapi.json",
+        "check --json",
+    ]
+    snapshot = tmp_path / "openapi.json"
+    baseline = snapshot.read_bytes()
+    diff, write, check = commands
+    cli = ("-m", "tenchi.cli")
+    assert "/ready" in _passes(tmp_path, *cli, *diff.split())
+    assert snapshot.read_bytes() == baseline
+    _passes(tmp_path, *cli, *write.split())
+    assert "/ready" in json.loads(snapshot.read_text())["paths"]
+    assert json.loads(_passes(tmp_path, *cli, *check.split()))["ok"]
+
+
+def test_secure_todos_tutorial(tmp_path: Path) -> None:
+    _starter(tmp_path)
+    _quickstart_schema(tmp_path)
 
     # Carry forward the feature tutorial's declarations and binding. The
     # security tutorial supplies complete replacements for the implementations.

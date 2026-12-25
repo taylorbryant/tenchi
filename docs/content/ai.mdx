@@ -4,19 +4,31 @@ Add a model only when a feature needs one. The [coding agent workflow](/agents) 
 
 ## Call a provider
 
-Define the behavior your app needs in a port. Put provider credentials, SDK calls and response parsing in an adapter.
+Define the result in `app/features/support/schemas.py`. Report actual usage when the provider supplies it. Leave unknown values unset.
+
+```python
+from pydantic import BaseModel, Field
+
+
+class Answer(BaseModel):
+    text: str = Field(min_length=1)
+    tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+```
+
+In `ports.py`, describe what the application can ask the provider to do.
 
 ```python
 from typing import Protocol
 
-from .schemas import Answer, AnswerRequest
+from .schemas import Answer
 
 
 class AnswerGenerator(Protocol):
-    async def answer(self, request: AnswerRequest) -> Answer: ...
+    async def generate(self, *, question: str) -> Answer: ...
 ```
 
-Check the caller’s access before sending source material to the provider. Validate the result before returning it. In tests, pass a deterministic adapter through the same context.
+Keep credentials and SDK calls in the adapter. Check access before sending source material and validate the answer before returning it. In tests, supply a deterministic adapter.
 
 ## Choose what to expose
 

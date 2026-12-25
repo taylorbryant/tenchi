@@ -2,6 +2,8 @@
 
 A Python framework for building APIs with typed contracts and plain async functions.
 
+The starter includes `AGENTS.md` and [MCP configuration](https://tenchi.io/mcp). You and your [coding agent](https://tenchi.io/agents) can inspect a feature, preview new files and run the same checks.
+
 [Quickstart](https://tenchi.io/getting-started) · [Core concepts](https://tenchi.io/concepts) · [CLI](https://tenchi.io/cli) · [Python API](https://tenchi.io/reference)
 
 ## Run the starter
@@ -58,7 +60,7 @@ uv run tenchi make feature notes --dry-run
 uv run tenchi check
 ```
 
-A [coding agent](https://tenchi.io/agents) can follow the generated `AGENTS.md`, use the CLI with `--json` or connect through [MCP](https://tenchi.io/mcp).
+Add `--json` to these commands for structured results.
 
 Before accepting a changed snapshot, review the compatibility report. Use a Git ref from before your edits.
 

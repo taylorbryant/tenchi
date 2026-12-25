@@ -15,6 +15,8 @@ uv run tenchi dev
 
 Open [localhost:8000/docs](http://127.0.0.1:8000/docs) to try the todos API. Then [make your first change](/getting-started).
 
+The starter includes `AGENTS.md` and [MCP configuration](/mcp). A [coding agent](/agents) can inspect the app, preview new files and run the same checks you do.
+
 ## How it works
 
 A contract defines the request and response. A route connects it to the function that handles the request.
@@ -41,4 +43,4 @@ Tenchi checks the function signature when you bind the route. The same contract 
 uv run tenchi check
 ```
 
-Run this after editing the app yourself or [working with a coding agent](/agents). It checks formatting, types, tests, project structure and saved API snapshots.
+Run this after each change to check formatting, types, tests, project structure and saved API snapshots.

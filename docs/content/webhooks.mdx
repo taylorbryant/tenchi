@@ -132,10 +132,13 @@ def create_member_added_webhook(secret: bytes):
 
 </details>
 
+Bind the verifier in [`build_app`](/server#build-the-application). Keep the lifespan that supplies the database path to `create_context`.
+
 ```python
-app = create_app(
+return create_app(
     routes=routes,
     context_factory=create_context,
+    lifespan=create_lifespan(database_path),
     hooks=(authenticate,),
     webhooks=(
         create_member_added_webhook(settings.member_webhook_secret),

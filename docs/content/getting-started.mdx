@@ -1,6 +1,6 @@
 # Quickstart
 
-Create a todos API, save a record in SQLite, then change how the app handles spaces in a title.
+Create a todos API, save a record in SQLite, then trim titles and reject blank ones.
 
 ## Run the starter
 
@@ -30,35 +30,51 @@ Look for `201 Created` and a `Location` header. The second request should show â
 
 ## Write a failing test
 
-Stop the server with Ctrl+C. From `my_app`, open `app/features/todos/tests/test_create_todo.py`. Change the input and leave the expected title alone.
+Stop the server with Ctrl+C. From `my_app`, append this test to `tests/test_http.py`. The file already imports the helpers.
 
-```diff
--    todo = await create_todo(CreateTodo(title="Buy milk"), context)
-+    todo = await create_todo(CreateTodo(title="  Buy milk  "), context)
+```python
+async def test_todo_titles(tmp_path: Path) -> None:
+    async with open_http(build_app(str(tmp_path / "todos.db"))) as http:
+        blank = await http.post("/todos", json={"title": "   "})
+        created = await http.post("/todos", json={"title": "  Buy milk  "})
+        listed = await http.get("/todos")
 
-     assert todo.title == "Buy milk"
+    assert blank.status_code == 422
+    assert created.status_code == 201
+    assert created.json()["title"] == "Buy milk"
+    assert listed.json() == [created.json()]
 ```
 
 ```shell
-uv run pytest app/features/todos/tests/test_create_todo.py
+uv run pytest tests/test_http.py -k test_todo_titles
 ```
 
-The test fails because the spaces are saved. It uses a memory repository, so the todo you created earlier is untouched.
+The first assertion fails with `201` because the starter counts spaces toward the minimum length. This test uses a temporary database.
 
 ## Trim the title
 
-Edit `app/features/todos/use_cases/create_todo.py`.
+Replace `app/features/todos/schemas.py` with the following. Pydantic strips whitespace before checking the length, so a blank title never reaches the use case.
 
-```diff
- async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
--    return await context.todos.create(title=request.title)
-+    return await context.todos.create(title=request.title.strip())
+```python
+from typing import Annotated
+
+from pydantic import BaseModel, StringConstraints
+
+
+class CreateTodo(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class Todo(BaseModel):
+    id: str
+    title: str
+    completed: bool
 ```
 
 ```shell
 uv run tenchi check
 ```
 
-Expect every step to pass. The test proves the example you wrote. Try a title containing only spaces before deciding whether you need a validation rule too.
+Every step should pass. The OpenAPI schema still says `minLength: 1`. The test covers the change in how the server treats spaces.
 
 Next, [trace a request](/concepts) or [add an endpoint](/build-a-feature).
