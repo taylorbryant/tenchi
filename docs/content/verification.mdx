@@ -60,7 +60,7 @@ The result is called a **receipt**. It records the baseline, a fingerprint of th
 | --- | --- |
 | `passed` | The check ran and found nothing wrong |
 | `failed` | Something needs fixing |
-| `skipped` | You turned this check off in `tenchi.toml` |
+| `skipped` | It’s set to `false` in `tenchi.toml` |
 | `not_configured` | Your app doesn’t use this feature |
 | `not_verifiable` | Tenchi couldn’t collect the evidence it needed |
 
@@ -70,7 +70,9 @@ The fingerprint covers files that Git tracks and new files that aren’t ignored
 
 ## Choose what’s required
 
-`tenchi.toml` lists the checks your project requires. A new project starts with the first three. Add the others when you start using them, and set one to `false` to skip it on purpose.
+`tenchi.toml` lists the checks your project requires. A new project starts with the first three. Add the others when you start using them.
+
+Set one to `false` if you want `verify` to skip it. That doesn’t change what `tenchi check` does, so a snapshot that doesn’t match your code still fails there.
 
 ### Example policy with all stages
 

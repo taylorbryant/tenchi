@@ -1,6 +1,6 @@
 # Database transactions
 
-A transaction groups several database changes so that they all succeed or none do. In Tenchi, each request gets its own, opened when the request starts and closed when it ends. If anything goes wrong in between, including an invalid response, the changes are undone.
+A transaction groups several database changes so that they all succeed or none do. In a Tenchi app, you can give each request its own, opened when the request starts and closed when it ends. If your code fails in between, or returns something the contract doesn’t allow, the changes are undone.
 
 Tenchi doesn’t include an ORM or a database driver. These examples use `aiosqlite`, and the same approach works with other drivers.
 
@@ -40,6 +40,8 @@ async def create_context(
 Both repositories share one connection, which is what puts their writes in the same transaction. If the todo is saved but the [outbox](/reliability) write fails, neither is kept. Don’t share one connection between requests, because their changes would get mixed together.
 
 Errors reach this function as exceptions, so it rolls back for all of these: a rejected login, an error from your use case, a timeout and a response that doesn’t match the contract. It catches `BaseException` rather than `Exception` because a cancelled request isn’t an ordinary exception.
+
+A request with invalid input doesn’t raise an exception here. The caller gets a `422`, your use case never runs and the transaction commits as usual. There’s normally nothing to save at that point, but if one of your [hooks](/server#hooks-middleware-and-observers) writes to the database, that write is kept.
 
 ## Connect it to the app
 
