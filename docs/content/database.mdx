@@ -73,7 +73,7 @@ row = await cursor.fetchone()
 return row_to_task(row) if row is not None else None
 ```
 
-If the update returns nothing, somebody else changed the record first, or it no longer exists. Tell the caller about the conflict so they can look at the latest version and try again. The check and the update have to be one statement, because another write could happen between two.
+If the update returns nothing, somebody else changed the record first, or it no longer exists. Raise a [declared error](/errors) for this, usually with status `409`, so the caller knows to load the latest version and try again. The check and the update have to be one statement, because another write could happen between two.
 
 ## Migrations
 

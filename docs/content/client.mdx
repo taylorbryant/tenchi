@@ -22,9 +22,7 @@ The input is validated before anything is sent. If it’s invalid, you get an er
 
 ## Read headers and status
 
-`call` only gives you the body. For the rest of the response, use `call_with_response`.
-
-### Read the Location header
+`call` only gives you the body. For the rest of the response, use `call_with_response`. This example also reads the new todo’s URL from the `Location` header.
 
 ```python
 async with Client(base_url="https://api.example.com") as client:
@@ -51,13 +49,11 @@ There are three kinds of failure, and each has its own exception.
 
 If the server declares errors on a route group, pass the same ones when you create the client, as in `Client(errors=(unauthorized,))`. The contract alone doesn’t mention them, so without this they’d be unexpected.
 
-## Retry a logical call
+## Retry a failed call
 
 By default, each call is sent once. To retry when a service is briefly unavailable, write a policy that says which failures are worth another try and when to give up.
 
-### Example policy for a read
-
-This one makes up to three attempts within five seconds. The contract comes from the [path and header example](/contracts#path-and-header-example), which needs an `X-API-Version` header.
+This policy makes up to three attempts within five seconds. The contract comes from the [path and header example](/contracts#path-and-header-example), which needs an `X-API-Version` header.
 
 ```python
 from tenchi.client import Client
@@ -86,7 +82,7 @@ async def fetch_todo(client: Client, todo_id: str) -> Todo:
 
 A policy also retries connection errors, unless you turn that off. Use `retry_on_statuses` for statuses that a proxy or load balancer might return, and `retry_on` for the codes of errors you’ve declared.
 
-The client waits a little longer after each attempt. If the server sends `Retry-After`, the client waits at least that long. When that’s more than the policy allows, it stops and raises the error it has.
+The client waits about a tenth of a second before the second attempt, then twice as long each time, up to five seconds. If the server sends `Retry-After`, the client waits at least that long. When that’s more than the policy allows, it stops and raises the error it has. You can change these numbers with `base_delay_seconds` and `max_delay_seconds`.
 
 ### Retry a write
 

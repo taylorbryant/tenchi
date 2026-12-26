@@ -10,9 +10,7 @@ This example checks a support assistant. When someone asks about refunds, the an
 
 It uses the [answer generator](/ai#call-a-model) from the AI features page. Add `answers: AnswerGenerator` to your `AppContext` and supply the class that calls your model in `create_context`.
 
-An evaluation has three parts: a list of cases to try, a function that scores one case, and the score you need on average.
-
-### Case, evaluator and metric
+An evaluation has three parts: a list of cases to try, a function that scores one case, and the score you need on average. This one asks about refunds and looks for the expected text in the answer.
 
 ```python
 # app/features/support/evaluations.py
@@ -85,7 +83,7 @@ answer_quality = evaluation(
 evaluations = evaluation_group(answer_quality)
 ```
 
-The function returns a score between 0 and 1. Here it’s `1` if the answer contains the required text and `0` if it doesn’t. With a threshold of `0.9`, nine out of ten answers need to have it.
+The function returns a score between 0 and 1. Here it’s `1` if the answer contains the required text and `0` if it doesn’t. With a threshold of `0.9`, at least nine out of ten answers need to have it. The example only has one case, so add more questions that your users really ask.
 
 Name a metric after what it really measures. This one shows that a phrase is there. It doesn’t show that the rest of the answer is true, so `required_fact_present` is a better name than `accuracy`.
 
@@ -93,9 +91,7 @@ The limits at the end keep a run under control. Each case gets 20 seconds, and t
 
 ## Create the runner
 
-The `tenchi eval` command looks for a `runner` in `app/server/evaluations.py`.
-
-### Runner in app/server/evaluations.py
+The `tenchi eval` command looks for a `runner` in `app/server/evaluations.py`. It uses your app’s own context and lifespan, so an evaluation calls the same model as your app.
 
 ```python
 # app/server/evaluations.py

@@ -197,7 +197,7 @@ Client(
 
 Sends a request and returns the response body, already checked and converted. An error that the contract declares raises `AppError`. A response that it doesn’t describe raises `UnexpectedResponseError`.
 
-If you also need the status or headers, use `call_with_response`. It takes the same arguments and returns a [`ClientResponse`](/client#read-the-location-header) with `body`, `headers`, `http_response` and `definition`.
+If you also need the status or headers, use `call_with_response`. It takes the same arguments and returns a [`ClientResponse`](/client#read-headers-and-status) with `body`, `headers`, `http_response` and `definition`.
 
 ```text
 await client.call(

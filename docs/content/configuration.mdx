@@ -1,6 +1,6 @@
 # Configuration
 
-Read your app’s settings once, when it starts, and check them right away. If a database URL is missing or a timeout isn’t a number, you’ll find out during the deploy instead of when the first request needs it.
+Settings are the values that change from one environment to another, such as a database URL or a timeout. This page shows how to read them into a Pydantic model when your app starts. If one is missing or invalid, you find out during the deploy instead of when the first request needs it.
 
 This page is about the settings your running app uses. The `tenchi.toml` file is separate. It tells [`tenchi check` and `tenchi verify`](/verification) what to look at.
 

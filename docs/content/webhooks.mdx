@@ -8,8 +8,6 @@ This page builds an endpoint that hears about new project members from another s
 
 Start with a model for what the service sends. Include its event ID, because you’ll need it to recognize a message that arrives twice.
 
-### Event schema
-
 ```python
 from pydantic import BaseModel, Field
 
@@ -22,8 +20,6 @@ class MemberAddedWebhook(BaseModel):
 ```
 
 The contract looks like any other, with `webhook=True` added. That makes the signature check mandatory, so the app won’t start until you’ve connected one.
-
-### Inbound contract
 
 ```python
 from tenchi.contracts import contract
@@ -67,8 +63,6 @@ member_added_webhook_contract = contract(
 
 The function that checks the signature also records who sent the message. Add a field for that to the context.
 
-### Application context
-
 ```python
 from dataclasses import dataclass
 
@@ -82,9 +76,7 @@ class AppContext:
     service: str | None = None
 ```
 
-Every service signs messages in its own way, so follow its documentation, and use its official library if it has one. This example expects one `X-Webhook-Signature` header that contains an HMAC of the body.
-
-### Verifier for the example signature format
+Every service signs messages in its own way, so follow its documentation, and use its official library if it has one. This example expects one `X-Webhook-Signature` header that contains an HMAC of the body, which is a hash that only someone with the secret can produce. If the hash is right, it adds the sender’s name to the context.
 
 ```python
 import hashlib
@@ -150,9 +142,7 @@ return create_app(
 
 ## Handle repeated messages
 
-Services send a message again if they don’t hear back in time, so the same event can arrive twice. Use its ID as an [idempotency key](/idempotency), and the second one won’t do anything.
-
-### Record a notification once
+Services send a message again if they don’t hear back in time, so the same event can arrive twice. Use its ID as an [idempotency key](/idempotency), and the second one won’t do anything. This use case records a notification once for each event.
 
 ```python
 from tenchi.errors import AppError

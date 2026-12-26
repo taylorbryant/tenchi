@@ -19,13 +19,13 @@ uv run tenchi verify --base-ref "$BASE_REF"
 
 `check` tells you if anything in your code needs to change. `verify` compares your API with the version from before the upgrade, so you’ll know if the new release changed how it’s described. If a snapshot is different, [look at the difference](/verification#snapshots) before you save a new one.
 
-## Moving to 0.21
+## Upgrading to 0.21
 
-`tenchi check` has a new first step called `policy`. If your app uses jobs, tools or evaluations, each one needs a line under `[verify]` in `tenchi.toml`. The step tells you what’s missing, and there’s an [example with every option](/verification#example-policy-with-all-stages).
+`tenchi check` has a new first step called `policy`. If your app uses jobs, tools or evaluations, each one needs a line under `[verify]` in `tenchi.toml`. The step tells you what’s missing, and there’s an [example with every option](/verification#example-with-every-check).
 
 If you have a script that reads the results of `check`, look up each step by its name rather than its position.
 
-## Upgrading from 0.19
+## Upgrading to 0.20
 
 If your code calls `ToolRunner.call()`, catch [`ToolInputError`](/tools#handle-invalid-input) where you used to catch Pydantic’s `ValidationError`. The types of the problems are in `exc.issues`.
 

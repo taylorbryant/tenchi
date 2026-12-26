@@ -36,17 +36,17 @@ If you know what you want to change, this table tells you which file to open.
 | Change | File under `app/` |
 | --- | --- |
 | Add a request field | `features/todos/schemas.py` |
-| Declare a status or error | `features/todos/contracts.py` |
-| Bind an endpoint | `features/todos/routes.py` |
-| Change behavior | `features/todos/use_cases/create_todo.py` |
-| Test the function | `features/todos/tests/test_create_todo.py` |
-| Define a permission | `features/todos/policy.py` |
-| Describe storage | `features/todos/ports.py` |
-| Write SQL | `infra/sqlite_todo_repository.py` |
-| Declare dependencies | `server/context.py` |
-| Supply adapters | `infra/port_wiring.py` and `server/runtime.py` |
-| Build the app | `server/asgi.py` |
-| Share an error | `shared/errors.py` |
+| Change a status code or list an error | `features/todos/contracts.py` |
+| Connect an endpoint to its function | `features/todos/routes.py` |
+| Change what an endpoint does | `features/todos/use_cases/create_todo.py` |
+| Test that function | `features/todos/tests/test_create_todo.py` |
+| Change who can do something | `features/todos/policy.py` |
+| Add a storage operation | `features/todos/ports.py` |
+| Change the SQL | `infra/sqlite_todo_repository.py` |
+| Give your functions a new dependency | `server/context.py` |
+| Choose which adapter the app uses | `infra/port_wiring.py` and `server/runtime.py` |
+| Add a hook or middleware | `server/asgi.py` |
+| Add an error | `shared/errors.py` |
 
 ## What can import what
 
@@ -77,4 +77,4 @@ uv run tenchi make feature notes --dry-run
 
 If the list looks right, run `uv run tenchi make feature notes`. The generator creates files but never edits existing ones, so it finishes by listing what’s left for you to connect. [Build a new feature](/new-feature) goes through a complete example.
 
-To include the files for optional parts, add `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. They only affect the feature folder, and [server setup](/cli#generate-files) is a separate command.
+To include the files for optional parts, add `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. These only add files to the feature’s folder. The server needs its own setup for each one, which the pages on [jobs](/jobs), [tasks](/tasks), [tools](/tools) and [evaluations](/evaluations) explain.

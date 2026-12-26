@@ -60,7 +60,7 @@ The server creates a new context for each request. In the starter, that also ope
 5. The result is validated against the contract.
 6. The transaction commits, and the response is sent.
 
-The response is checked before the commit on purpose. If your function returns something the contract doesn’t allow, the caller gets an error and the write is rolled back, so the two never disagree.
+The response is checked before the commit on purpose. If your function returns something the contract doesn’t allow, the caller gets an error and the write is rolled back, so a failed response doesn’t leave a new record behind.
 
 ## Find these parts in your app
 

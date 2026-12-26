@@ -60,7 +60,7 @@ The hook skips any contract marked `public=True`, and the OpenAPI document shows
 
 ## Check permissions
 
-The use case decides whether this user can do this thing. It checks for a user again, even though the hook already did, because a script or a worker can call the same function without going through HTTP.
+The hook tells you who someone is. Whether they can see a particular project is up to the use case. It also checks for a user again, because a script or a worker can call the same function without going through the hook.
 
 ```python
 async def get_project(

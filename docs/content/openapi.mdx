@@ -46,9 +46,7 @@ Use a branch or commit from before your changes. [`tenchi verify`](/verification
 
 ## Serve the document
 
-The starter already serves the document at `/openapi.json` and Swagger UI at `/docs`. In `app/server/routes.py`, `openapi_route` and `swagger_ui_route` sit outside `api_routes`, so they don’t describe themselves.
-
-### Serve OpenAPI and Swagger UI
+The starter already serves the document at `/openapi.json` and Swagger UI at `/docs`. Both are set up in `app/server/routes.py`, outside `api_routes`, so the document only describes your own endpoints. This version also has a `security` setting, for an API that needs a token.
 
 ```python
 from tenchi.openapi import openapi_route, swagger_ui_route
@@ -70,7 +68,7 @@ routes = route_group(
 
 Both are public by default. Pass `public=False` if people need to sign in to see them. Swagger UI loads its script and styles from a CDN, and you can point it at your own copies with `swagger_js_url` and `swagger_css_url`.
 
-If your API needs a token, describe that in `security` as shown here. It tells callers how to sign in but doesn’t enforce anything. Your [authentication hook](/authentication) does that.
+The `security` setting tells callers how to sign in, but it doesn’t check their token. Your [authentication hook](/authentication) does that, so leave the setting out if you don’t have one.
 
 ## Keep the title and version in one place
 

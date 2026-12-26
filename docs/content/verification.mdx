@@ -40,7 +40,7 @@ uv run tenchi openapi --write openapi.json
 
 ## Verify a finished change
 
-Commit your work or keep it uncommitted, either is fine. Then give `verify` a commit or branch from before you started.
+Give `verify` a commit or branch from before you started. It looks at the files as they are, so you don’t have to commit your work first.
 
 ```shell
 uv run tenchi verify --base-ref origin/main
@@ -60,21 +60,32 @@ The result is called a **receipt**. It records the baseline, a fingerprint of th
 | --- | --- |
 | `passed` | The check ran and found nothing wrong |
 | `failed` | Something needs fixing |
-| `skipped` | It’s set to `false` in `tenchi.toml` |
+| `skipped` | You’ve set it to `false` in `tenchi.toml` |
 | `not_configured` | Your app doesn’t use this feature |
 | `not_verifiable` | Tenchi couldn’t collect the evidence it needed |
 
-If a breaking change is on purpose, `verify` still fails. That’s a signal to plan how existing callers will move over, not something to work around.
+Each snapshot comparison also has a result of its own. It’s `compatible` when existing callers are safe, `incompatible` when something would break, and `review required` when Tenchi found a change it can’t judge. The last two make `verify` fail.
+
+That includes breaking changes you make on purpose, because there’s no option to approve one. Plan how existing callers will move over, then let whoever merges the change decide. After that, new work is compared with the new version, so it passes again.
 
 The fingerprint covers files that Git tracks and new files that aren’t ignored. If a test changes one of them while `verify` is running, the result no longer describes a single version of your code, so it fails. When a test leaves files behind, add them to the project’s `.gitignore`.
 
 ## Choose what’s required
 
-`tenchi.toml` lists the checks your project requires. A new project starts with the first three. Add the others when you start using them.
+`tenchi.toml` lists what `verify` requires from your project. Tenchi calls this file the policy, which is where the `policy` step gets its name.
+
+| Setting | What has to be true |
+| --- | --- |
+| `check` | Every step of `tenchi check` passes |
+| `architecture` | `doctor` finds no problems, and `map` can follow every connection |
+| `openapi` | Your API is compatible with the older commit |
+| `jobs`, `tools`, `evaluations` | That snapshot is compatible with the older commit |
+
+A new project starts with `check`, `architecture` and `openapi`. Add the others when you start using them.
 
 Set one to `false` if you want `verify` to skip it. That doesn’t change what `tenchi check` does, so a snapshot that doesn’t match your code still fails there.
 
-### Example policy with all stages
+### Example with every check
 
 ```toml
 schema_version = 1

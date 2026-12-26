@@ -30,7 +30,7 @@ routes = route_group(
 
 Most routes don’t return extra headers, so `route(contract, use_case)` is enough.
 
-Tenchi checks the function when the route is created. Its parameter names and types have to match the contract, it needs a `context` parameter, and it needs a return type. If something is off, you get a [`RouteBindingError`](/troubleshooting#routebindingerror-at-startup) as the app starts.
+Tenchi checks the function when the route is created. Its parameter names and types have to match the contract, it needs a `context` parameter, and it needs a return type. If one of these is wrong, you get a [`RouteBindingError`](/troubleshooting#routebindingerror-at-startup) as the app starts.
 
 ## Group your routes
 
@@ -78,7 +78,7 @@ If you don’t pass a `lifespan`, the context factory takes no arguments.
 You can run your own code around requests in three places. Which one to use depends on what the code needs to do.
 
 - **Hooks** run before the input is validated and can add to the context. Use one for [authentication](/authentication).
-- **Middleware** is ordinary Starlette middleware that wraps the whole request. Use it for things like CORS and compression.
+- **Middleware** is ordinary Starlette middleware that wraps the whole request. CORS and compression are good examples.
 - **Observers** see the outcome once a response is ready, but can’t change it. Use them for [logs and metrics](/observability).
 
 ## How URLs are matched

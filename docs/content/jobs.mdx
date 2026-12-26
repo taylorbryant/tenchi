@@ -63,9 +63,7 @@ Put the facts the job needs in the payload, but leave out secrets. The worker ca
 
 ## Handle a message
 
-The function that does the work is an ordinary [use case](/application). It takes the payload as `request`, along with the context.
-
-### Notification use case
+The function that does the work is an ordinary [use case](/application). It takes the payload as `request`, along with the context. This one records a notification for the new member.
 
 ```python
 async def notify_member_added(
@@ -79,8 +77,6 @@ async def notify_member_added(
 ```
 
 Connect the job to that function in `app/server/jobs.py`. This file also creates the dispatcher, which your worker will use.
-
-### Server registration
 
 ```python
 # app/server/jobs.py

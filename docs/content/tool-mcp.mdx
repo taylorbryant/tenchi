@@ -1,6 +1,6 @@
 # Application MCP
 
-This page shows how to make your [application tools](/tools) available to AI apps over MCP, the Model Context Protocol. People can then connect an assistant they already use, and it can call your tools on their behalf. You decide who can connect, which tools they see and which calls need approval.
+Application MCP is a server that makes your [application tools](/tools) available to AI apps. It uses MCP, the Model Context Protocol, which many assistants support. People can connect one they already use, and it can call your tools on their behalf. You decide who can connect, which tools they see and which calls need approval.
 
 It’s a different server from the one that helps a [coding agent](/mcp) work on your project.
 
@@ -64,9 +64,7 @@ Agents connect to it at `/mcp`. At first it only accepts connections from your o
 
 ## Choose which tools people see
 
-By default, everyone who signs in sees every tool. To change that, pass a function as `allow_tool`.
-
-### Filter tools by principal
+By default, everyone who signs in sees every tool. To change that, pass a function as `allow_tool`. It gets the user and the tool, and returns whether that person should see it. This one checks a list of names stored with the user.
 
 ```python
 from typing import Any
@@ -83,9 +81,7 @@ A hidden tool can’t be called either, even if the agent guesses its name. This
 
 ## Ask before a destructive call
 
-If a tool can delete or overwrite something, an agent can’t call it until your app agrees. Pass a function as `approve` that says yes or no to each call.
-
-### Consume an approval for this call
+If a tool can delete or overwrite something, an agent can’t call it until your app agrees. Pass a function as `approve` that says yes or no to each call. This one looks for an approval that the user has already given, and uses it up.
 
 ```python
 from typing import Any
@@ -113,8 +109,6 @@ Without an `approve` function, these calls return `approval_required`. If your f
 ## Read the results
 
 Every result has `ok`, which says whether it worked, and `schema_version`, which changes if the format does. A failed call also sets MCP’s own `isError` flag, so an agent that doesn’t know about Tenchi can still tell.
-
-### Declared error result
 
 This is what an agent gets for an error that the tool declares.
 
