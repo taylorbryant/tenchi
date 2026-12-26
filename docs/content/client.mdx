@@ -82,7 +82,9 @@ async def fetch_todo(client: Client, todo_id: str) -> Todo:
 
 A policy also retries connection errors, unless you turn that off. Use `retry_on_statuses` for statuses that a proxy or load balancer might return, and `retry_on` for the codes of errors you’ve declared.
 
-The client waits about a tenth of a second before the second attempt, then twice as long each time, up to five seconds. If the server sends `Retry-After`, the client waits at least that long. When that’s more than the policy allows, it stops and raises the error it has. You can change these numbers with `base_delay_seconds` and `max_delay_seconds`.
+The client waits a little before the second attempt, then about twice as long before each one after that. This policy starts at 0.2 seconds and never waits more than 2. If you don’t set `base_delay_seconds` and `max_delay_seconds`, the client starts at 0.1 seconds and waits 5 at most.
+
+If the server sends `Retry-After`, the client waits at least that long. When that’s more than the policy allows, it stops and raises the error it has.
 
 ### Retry a write
 

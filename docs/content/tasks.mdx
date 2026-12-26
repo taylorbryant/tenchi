@@ -1,6 +1,6 @@
 # Operational tasks
 
-A task is a command that someone runs by hand, such as repairing damaged records or filling in a new column. It runs one of your use cases from the terminal, with the same database setup as your server. The input is checked against a model first, so a value of the wrong type stops the task before it changes any data.
+A task is a command that someone runs by hand, such as repairing damaged records or filling in a new column. It runs one of your use cases from the terminal, with the same database setup as your server. The input is checked against a model first, so if a required value is missing or can’t be read, the task stops before it changes any data.
 
 Tasks don’t run on a schedule or retry on their own. For work that comes from a queue, use a [job](/jobs).
 
