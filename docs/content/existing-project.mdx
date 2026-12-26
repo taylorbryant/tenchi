@@ -64,7 +64,7 @@ Open [the greeting endpoint](http://127.0.0.1:8000/greet?name=Tenchi). You shoul
 
 ## Mount it in another app
 
-`create_app` returns a Starlette app, which you can mount inside FastAPI, Starlette or anything else that can mount an ASGI app. If you give your Tenchi app a [lifespan](/server#lifespan-and-context), the parent app has to run it, because Starlette doesn’t start the lifespan of a mounted app. The [deployment guide](/deployment#separate-liveness-from-readiness) has an example.
+`create_app` returns a Starlette app, which you can mount inside FastAPI, Starlette or anything else that can mount an ASGI app. If your Tenchi app has a [lifespan](/server#lifespan-and-context), which is code that runs when the server starts and stops, the parent app has to run it. Starlette doesn’t do that for an app that’s mounted inside another. The [deployment guide](/deployment#separate-liveness-from-readiness) has an example.
 
 ## Use the project commands
 

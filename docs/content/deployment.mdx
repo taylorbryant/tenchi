@@ -40,7 +40,7 @@ readiness = health_route(
 
 `check_database` is a function you write. It receives the context and raises an error if the database doesn’t answer. Add `readiness` to the outer route group in `app/server/routes.py`.
 
-Health checks are public by default, so don’t include anything private in them. If your platform can sign in, set `public=False`.
+Health checks are public by default, so don’t include anything private in them. If your platform can send a token with its checks, set `public=False` and your [authentication hook](/authentication) will ask for it.
 
 ### Liveness
 

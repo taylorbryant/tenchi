@@ -8,9 +8,7 @@ An idempotency key solves this. The caller sends a unique key with the request a
 
 The caller sends the key in an `Idempotency-Key` header. In the contract, declare that header, set `idempotency_key=True` and add the two errors that a repeated key can cause.
 
-This example creates a task in a project. The other three errors come from its permission checks: `401` when nobody is signed in, `403` when the user can’t write to the project and `404` when the project doesn’t exist. They’re defined in [Taskboard’s shared errors](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/shared/errors.py). If a route group already declares one of them, leave it out here.
-
-### Task creation contract
+This example creates a task in a project. It declares those two errors and three more from its permission checks: `401` when nobody is signed in, `403` when the user can’t write to the project and `404` when the project doesn’t exist. They’re defined in [Taskboard’s shared errors](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/shared/errors.py). If a route group already declares one of them, leave it out here.
 
 ```python
 from pydantic import BaseModel, Field
@@ -54,9 +52,7 @@ create_task_contract = contract(
 
 ## Protect the write
 
-Wrap the part that changes something in `run_idempotently`.
-
-### Use case with a 24-hour replay window
+Pass the part that makes the change to `run_idempotently`. This use case checks permissions first, then creates the task and keeps the result for 24 hours.
 
 ```python
 from tenchi.idempotency import fingerprint, run_idempotently

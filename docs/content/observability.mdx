@@ -38,13 +38,11 @@ return create_app(
 
 The use case observer also works for [jobs](/jobs), [tasks](/tasks) and [tools](/tools), so you can measure the same function wherever it runs.
 
-Send any remaining data when your app shuts down, or you’ll lose the last few seconds.
+OpenTelemetry sends data in batches, so call `shutdown()` on your tracer and meter providers at the end of your app’s [lifespan](/server#lifespan-and-context). Otherwise you’ll lose the last few seconds.
 
 ## Report calls to other services
 
-If your app calls another API with Tenchi’s [client](/client), it can report those too.
-
-### Use the same observers in an outbound client
+If your app calls another API with Tenchi’s [client](/client), you can measure those calls too. Pass the client observers when you create it.
 
 ```python
 from tenchi.client import Client
@@ -57,7 +55,7 @@ async with Client(
     inventory = await client.call(get_inventory_contract)
 ```
 
-There are two observers because one call can take several attempts. `telemetry.client` reports the call as a whole, and `telemetry.client_attempt` reports each try. If calls succeed but take longer than usual, the attempts show you whether [retries](/client#retry-a-logical-call) are the reason.
+There are two observers because one call can take several attempts. `telemetry.client` reports the call as a whole, and `telemetry.client_attempt` reports each try. If calls succeed but take longer than usual, the attempts show you whether [retries](/client#retry-a-failed-call) are the reason.
 
 ## Write your own observer
 

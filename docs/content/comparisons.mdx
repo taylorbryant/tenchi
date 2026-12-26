@@ -30,7 +30,7 @@ Python has several good frameworks for APIs. These are worth a look if you want 
 
 Tenchi is built on Starlette and Pydantic. You can pass Starlette middleware to a Tenchi app and return a Starlette response when you need to stream a file, so choosing Tenchi doesn’t cut you off from that ecosystem.
 
-FastAPI also validates with Pydantic. The main difference is where the endpoint is described. In FastAPI, the route function is the endpoint. In Tenchi, the contract is separate from the function, which is why a client can import it and a worker can call the function without HTTP.
+FastAPI also validates with Pydantic, so the main difference is where an endpoint is described. In FastAPI, one decorated function describes the endpoint and handles it. In Tenchi, the contract is a separate object, which is why a client can import it without your server code and a worker can call the function without HTTP.
 
 ## Try one change
 

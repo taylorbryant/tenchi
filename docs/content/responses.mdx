@@ -107,7 +107,9 @@ Tenchi checks each JSON response before sending it. It converts your result to J
 
 This happens before the request’s context closes, so a [database transaction](/database) opened there rolls back. You won’t end up with a saved record and a failed response.
 
-For the check to work, the type has to be able to read its own output. If you use separate names for input and output, add the output name to the accepted input names as well. Schemas also have to be self-contained, because Tenchi never downloads a remote one.
+This means that a type has to be able to read what it writes. Most can, but a field with separate names for input and output can’t unless it accepts both. `Field(alias=...)` uses one name for both. If you need two, list them in `validation_alias` with Pydantic’s `AliasChoices`. Tenchi checks this when the app starts.
+
+If you customize a JSON schema, keep it in one piece. Tenchi doesn’t download schemas, so a response whose schema has a `$ref` to another website fails with a `500`.
 
 ## Files, streams and redirects
 

@@ -23,7 +23,7 @@ uv run tenchi dev
 
 You can use both `--with` options together. You can also add these later.
 
-`tenchi dev` starts the server and restarts it when you change a file. It’s only for development. See [Deployment](/deployment) for production.
+`tenchi dev` starts the server on port 8000 and restarts it when you change a file. If that port is taken, choose another one with `--port`. This command is only for development. See [Deployment](/deployment) for production.
 
 ## Generate files
 
@@ -81,7 +81,7 @@ uv run tenchi check
 
 This checks formatting, types, tests, project structure and snapshots. Every step runs, even after one fails. [Checking and verifying changes](/verification#run-every-check) lists the steps, and [Troubleshooting](/troubleshooting) helps when one fails.
 
-The settings for these checks are in `tenchi.toml`. See the [example with every option](/verification#example-policy-with-all-stages).
+The settings for these checks are in `tenchi.toml`. See the [example with every option](/verification#example-with-every-check).
 
 <details id="why-does-pytest-behave-differently-inside-check">
 <summary>Why does pytest behave differently inside check?</summary>

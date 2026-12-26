@@ -166,7 +166,7 @@ Set `timeout` to limit how long a request can take, in seconds. When time runs o
 
 `summary`, `description` and `tags` appear in your OpenAPI document. You can also add named `request_examples` and `response_examples`, which Tenchi checks against your models so they can’t go out of date. Treat examples as public, and leave out real data and credentials.
 
-Set `deprecated=True` when callers should move to something else, and `sunset` to the date you plan to remove the endpoint. Both appear in the OpenAPI document and in response headers.
+Set `deprecated=True` when callers should move to a different endpoint. If you know when you’ll remove this one, set `sunset` to a `datetime` with a time zone. Both appear in the OpenAPI document and in response headers.
 
 `public=True` marks an endpoint that doesn’t need a signed-in user. **It doesn’t control access on its own.** Your [authentication hook](/authentication) reads it and decides what to do.
 

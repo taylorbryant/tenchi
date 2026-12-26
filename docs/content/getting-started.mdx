@@ -85,7 +85,7 @@ Because the rule is on the model, a blank title is rejected before your own code
 uv run tenchi check
 ```
 
-Every step should pass, including your new test. You didn’t have to update the saved OpenAPI document, because the published rule is still a minimum length of 1. What changed is how the server treats spaces, and your test covers that.
+Every step should pass, including your new test. One of the steps compares your API with `openapi.json`, a description of it that’s saved in your project. You didn’t have to update that file, because the rule it publishes is still a minimum length of 1. Only the way the server treats spaces has changed, and your test covers that.
 
 ## Next steps
 

@@ -57,9 +57,7 @@ If the tool takes input, add `request` with a model, and give the function a `re
 
 ## Say who’s calling
 
-The agent never gets to say who it’s working for. Your app does. It checks who the user is first, then creates a runner that puts that user in the context.
-
-### Runner in app/server/tools.py
+The agent never gets to say who it’s working for. Your app does. It checks who the user is first, then creates a runner that puts that user in the context. This goes in `app/server/tools.py`.
 
 ```python
 from collections.abc import AsyncGenerator
@@ -105,9 +103,7 @@ It doesn’t limit how long a tool can run. If that matters, [set a deadline](/e
 
 ## Handle invalid input
 
-A model often gets the input wrong on its first try. When that happens, the runner raises `ToolInputError` before anything else runs. It tells you the tool’s name and what kinds of problems there were, but not the values, so you can pass it on safely.
-
-### Read validation issue types
+A model often gets the input wrong on its first try. When that happens, the runner raises `ToolInputError` before anything else runs. It tells you the tool’s name and what kinds of problems there were, but not the values, so you can safely pass that back to the model. This function does that, which lets the model correct its input and try again.
 
 ```python
 from typing import Any

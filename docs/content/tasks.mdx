@@ -1,14 +1,12 @@
 # Operational tasks
 
-A task is a command that someone runs by hand, such as repairing damaged records or filling in a new column. It runs one of your use cases from the terminal, with the same database setup as your server. The input is validated before anything happens, so a typo can’t start the wrong job.
+A task is a command that someone runs by hand, such as repairing damaged records or filling in a new column. It runs one of your use cases from the terminal, with the same database setup as your server. The input is checked against a model first, so if a required value is missing or can’t be read, the task stops before it changes any data.
 
 Tasks don’t run on a schedule or retry on their own. For work that comes from a queue, use a [job](/jobs).
 
 ## Write the function
 
 This task looks for projects with a damaged member list and repairs them. It starts with a use case that takes an input model and returns a result.
-
-### Repair use case
 
 ```python
 from pydantic import BaseModel
@@ -97,6 +95,8 @@ uv run tenchi task run projects.repair_members \
 Look at the counts in the result, and check that you’re connected to the database you think you are. If both look right, run it again with `dry_run` set to `false`.
 
 Not every task has a dry run, because it’s part of this example’s input. Without one, a task makes its changes right away.
+
+Check the spelling of each field too. Pydantic ignores names it doesn’t know, so a misspelled option has no effect and you don’t get an error. To reject those names instead, add `model_config = ConfigDict(extra="forbid")` to the input model.
 
 If the task fails or returns something unexpected, its transaction is rolled back.
 

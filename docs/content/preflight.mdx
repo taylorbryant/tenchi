@@ -10,8 +10,6 @@ A check is an async function without arguments. If it finishes, the check passed
 
 These two look at the starter’s SQLite database. First, add a way to open it that can’t change anything. Without `mode=ro`, SQLite would create an empty database when the file is missing, and the check would pass.
 
-### Read-only connection
-
 ```python
 # app/infra/preflight_database.py
 from collections.abc import AsyncIterator
@@ -31,8 +29,6 @@ async def open_preflight_connection(
 ```
 
 Then write the checks and list them in `app/server/preflight.py`. The first makes sure the database opens. The second compares its schema version with the one this release needs, so replace `7` with yours. The starter doesn’t set a version, so this one only works if your migrations do.
-
-### The checks
 
 ```python
 # app/server/preflight.py
