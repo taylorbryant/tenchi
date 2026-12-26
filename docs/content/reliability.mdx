@@ -1,10 +1,12 @@
 # Retries and delivery
 
-A database write can succeed while a notification fails. Save the intent to notify alongside the change, then let a worker deliver it.
+Some work can’t be part of a database transaction, such as sending an email or calling another service. If your app saves a change and then crashes before the email goes out, nobody ever finds out about it. This page shows how to make sure that kind of work isn’t lost, and what to do when it happens more than once.
 
-## Commit deferred effects with state
+## The outbox pattern
 
-Give the repository and the outbox the same [transaction](/database). If either write fails, both roll back.
+Instead of sending the email straight away, save a message that says it needs to be sent. Put that message in a table in the same database as the change itself, usually called an outbox. Since both are saved in one [transaction](/database), you either get both or neither.
+
+A worker then reads the outbox and does the sending.
 
 ```python
 from tenchi.jobs import job_message
@@ -26,16 +28,35 @@ await context.outbox.enqueue(
 return saved
 ```
 
-## Expect duplicate delivery
+If saving the message fails, the change to the project is undone too. `job_message` makes sure that the payload matches the [job](/jobs) before it’s stored.
 
-1. Claim one message with a lease so another worker can recover it after a crash.
-2. Run the [job handler](/jobs) with a stable delivery ID.
-3. Commit the result, then acknowledge the message.
+Tenchi doesn’t come with an outbox, because the table belongs to your database. The [Taskboard example](https://github.com/taylorbryant/tenchi/tree/main/examples/taskboard) has one for SQLite that you can adapt, along with the worker.
 
-A crash between the last two actions can cause redelivery. Deduplicate the effect with the same ID on every attempt. For an external call, use the provider’s idempotency mechanism when available.
+## The worker
+
+A worker repeats these steps.
+
+1. Claim a message for a limited time, so other workers leave it alone. If this worker crashes, the claim runs out and another one can pick the message up.
+2. Run the [job](/jobs#handle-a-message).
+3. Commit what the job changed, then mark the message as done.
+
+If the job’s changes and the outbox are in the same database, do both parts of the last step in one transaction.
+
+## Expect duplicates
+
+A worker can send an email and then crash before it marks the message as done. The next worker sees an unfinished message and sends the email again. An outbox makes sure that work isn’t lost, but it can’t stop it from happening twice.
+
+To make a repeat harmless, give each message an ID that stays the same on every attempt.
+
+- For changes in your own database, record which IDs you’ve already handled, in the same transaction as the change. An [idempotency key](/idempotency) does this for you.
+- For another service, send the ID along if it supports idempotency keys. Many payment and email providers do.
 
 ## Decide when to retry
 
-Retry temporary failures with backoff and a limit. Keep invalid or repeatedly failing messages for inspection. Record the job name, attempt and outcome without logging the payload.
+Trying again helps when a problem is temporary, such as a dropped connection. Wait a little longer after each attempt, and stop after a set number. It doesn’t help when the message itself is wrong, because it’ll fail the same way every time.
 
-For a caller retrying an HTTP write, use an [idempotency key](/idempotency).
+Move messages that keep failing somewhere you can look at them, so they don’t hold up the rest. Record the job’s name, the number of attempts and what went wrong. Leave the payload out of your logs, since it may contain personal data.
+
+## Retried requests
+
+The same problem can happen between a client and your API. If a request times out, the client doesn’t know whether it worked. [Idempotency](/idempotency) lets it send the request again without creating a second record.

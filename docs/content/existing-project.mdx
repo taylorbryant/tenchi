@@ -1,8 +1,12 @@
 # Existing projects
 
-Add one JSON endpoint to an existing Python 3.12+ project. For a complete project with tests and development tools, use the [starter](/getting-started).
+You can add a Tenchi endpoint to a Python project you already have, without generating a new app. This page builds one in a single file, so you can try Tenchi before deciding how much of its structure you want. Your project needs Python 3.12 or later.
+
+If you’re starting something new, the [quickstart](/getting-started) gives you a complete project with tests and development tools.
 
 ## Install the packages
+
+Tenchi builds a standard ASGI app, so you also need a server to run it. This example uses Uvicorn.
 
 ```shell
 uv add tenchi
@@ -11,7 +15,7 @@ uv add --dev uvicorn
 
 ## Create an ASGI app
 
-Save this as `greetings.py` in the project root.
+Save this as `greetings.py` in the project root. It declares a contract for `GET /greet`, writes the function behind it and connects the two.
 
 ```python
 from dataclasses import dataclass
@@ -46,12 +50,22 @@ app = create_app(
 )
 ```
 
+`Context` is empty because this function has no dependencies. In a larger app, it would hold your database repository and the signed-in user.
+
 ## Try it
+
+Start the server.
 
 ```shell
 uv run uvicorn greetings:app
 ```
 
-Open [the greeting endpoint](http://127.0.0.1:8000/greet?name=Tenchi). Expect `"Hello, Tenchi!"`. Remove `?name=Tenchi` and the server returns `422`.
+Open [the greeting endpoint](http://127.0.0.1:8000/greet?name=Tenchi). You should see `"Hello, Tenchi!"`. If you remove `?name=Tenchi`, the server returns `422`, because the contract says that a name is required.
 
-The standalone app uses the HTTP runtime. To use `tenchi check` and `tenchi map`, follow the [project structure](/architecture) and save an [OpenAPI snapshot](/openapi).
+## Mount it in another app
+
+`create_app` returns a Starlette app, which you can mount inside FastAPI, Starlette or anything else that can mount an ASGI app. If you give your Tenchi app a [lifespan](/server#lifespan-and-context), the parent app has to run it, because Starlette doesn’t start the lifespan of a mounted app. The [deployment guide](/deployment#separate-liveness-from-readiness) has an example.
+
+## Use the project commands
+
+A single file works for serving requests. The `tenchi map` and `tenchi check` commands expect more, because they look for your code in the standard [project structure](/architecture) and compare your API with a saved [OpenAPI snapshot](/openapi). You can move to that layout when you want them.

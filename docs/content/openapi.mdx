@@ -1,58 +1,54 @@
 # OpenAPI
 
-Generate OpenAPI 3.1 from the same routes your server runs. Compare it with the last accepted version before updating `openapi.json`.
+Tenchi generates an OpenAPI 3.1 document from your contracts, so it always describes the API your server runs. Other tools can read it to show documentation or generate a client in another language.
 
-## Inspect a change
+You also keep a copy of the document in Git, called a snapshot. When you change a contract, Tenchi compares the new version with the snapshot and tells you whether existing callers would break.
+
+## Review a change
+
+After you edit a contract, compare it with the snapshot.
 
 ```shell
 uv run tenchi openapi --diff openapi.json
 ```
 
-Adding an endpoint is usually compatible. Making an optional input required can break existing callers. Review any change Tenchi cannot classify.
+Each difference falls into one of four groups.
+
+| Result | What it means | Example |
+| --- | --- | --- |
+| Additive | Existing callers aren’t affected | A new endpoint or optional field |
+| Metadata | Only descriptions changed | A new summary |
+| Breaking | Some existing calls would fail | An optional field becomes required |
+| Unknown | Tenchi can’t tell | A schema change it doesn’t recognize |
+
+The command exits with an error for breaking and unknown changes, so you can use it in CI. For an unknown change, look at the difference and decide for yourself.
 
 ## Save a snapshot
 
-For a new project, or after reviewing the diff, write the file and check it against the routes.
+Once you’re happy with the changes, or if the project doesn’t have a snapshot yet, save it. Then run the checks, which confirm that it matches your code.
 
 ```shell
 uv run tenchi openapi --write openapi.json
 uv run tenchi check
 ```
 
+**Review the difference before you save.** After you save, the snapshot matches your code and there’s nothing left to compare.
+
 ## Compare with Git
+
+To catch a breaking change after the snapshot has been updated, compare with an older commit.
 
 ```shell
 uv run tenchi openapi --diff-ref origin/main --snapshot openapi.json
 ```
 
-Use a ref from before your edits. This comparison catches changes even after you replace the working snapshot. [`verify`](/cli#verify-a-completed-change) includes this comparison.
+Use a branch or commit from before your changes. [`tenchi verify`](/verification#verify-a-finished-change) includes this comparison, and the starter’s CI runs that on every pull request.
 
-## Match the server
+## Serve the document
 
-Use `app.server.routes:api_routes` for your API and keep the documentation endpoints outside that group. Give the CLI and the server the same title, version, description and security settings.
+The starter already serves the document at `/openapi.json` and Swagger UI at `/docs`. In `app/server/routes.py`, `openapi_route` and `swagger_ui_route` sit outside `api_routes`, so they don’t describe themselves.
 
-<details id="generate-a-document-in-python">
-<summary>Generate a document in Python</summary>
-
-```python
-from tenchi.openapi import openapi_schema
-
-
-document = openapi_schema(
-    api_routes,
-    title="Todos",
-    version="1.0.0",
-    description="Todo service API",
-    security={
-        "bearerAuth": {"type": "http", "scheme": "bearer"},
-    },
-)
-```
-
-</details>
-
-<details id="serve-openapi-and-swagger-ui">
-<summary>Serve OpenAPI and Swagger UI</summary>
+### Serve OpenAPI and Swagger UI
 
 ```python
 from tenchi.openapi import openapi_route, swagger_ui_route
@@ -72,4 +68,31 @@ routes = route_group(
 )
 ```
 
-</details>
+Both are public by default. Pass `public=False` if people need to sign in to see them. Swagger UI loads its script and styles from a CDN, and you can point it at your own copies with `swagger_js_url` and `swagger_css_url`.
+
+If your API needs a token, describe that in `security` as shown here. It tells callers how to sign in but doesn’t enforce anything. Your [authentication hook](/authentication) does that.
+
+## Keep the title and version in one place
+
+The `tenchi openapi` command needs the same title, version, description and security settings as your server, or the two documents won’t match. It finds them by reading `OPENAPI_TITLE`, `OPENAPI_VERSION`, `OPENAPI_DESCRIPTION` and `OPENAPI_SECURITY` in `app/server/routes.py`. The starter sets the first three. Add `OPENAPI_SECURITY` when you [add authentication](/secure-todos).
+
+Write them as plain values rather than calculating them, because the command looks for literal values in that file.
+
+## Generate a document in Python
+
+If you need the document in your own code, call `openapi_schema`. It returns a dictionary.
+
+```python
+from tenchi.openapi import openapi_schema
+
+
+document = openapi_schema(
+    api_routes,
+    title="Todos",
+    version="1.0.0",
+    description="Todo service API",
+    security={
+        "bearerAuth": {"type": "http", "scheme": "bearer"},
+    },
+)
+```

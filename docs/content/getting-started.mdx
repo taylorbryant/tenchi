@@ -1,10 +1,10 @@
 # Quickstart
 
-Create a todos API, save a record in SQLite, then trim titles and reject blank ones.
+In this quickstart you’ll run the starter API, save a todo in SQLite and change how titles are validated. You’ll write a test for the change first, so you can watch it fail and then pass.
 
 ## Run the starter
 
-Use Python 3.12 or later and [uv](https://docs.astral.sh/uv/). If you already started the app from the introduction, skip to [Create a todo](#create-a-todo).
+You’ll need Python 3.12 or later and [uv](https://docs.astral.sh/uv/). If you already started the app from the introduction, skip to [Create a todo](#create-a-todo).
 
 ```shell
 uvx tenchi new my_app
@@ -13,9 +13,11 @@ uv sync
 uv run tenchi dev
 ```
 
+The new project has a todos feature, a SQLite database and tests. The server restarts when you edit a file.
+
 ## Create a todo
 
-In a second terminal, send a request and read the saved list.
+In a second terminal, create a todo and then read the list.
 
 ```shell
 curl -i \
@@ -26,11 +28,15 @@ curl -i \
 curl http://127.0.0.1:8000/todos
 ```
 
-Look for `201 Created` and a `Location` header. The second request should show “Buy milk”. You can also send requests from [Swagger UI](http://127.0.0.1:8000/docs).
+The first response has the status `201 Created` and a `Location` header with the new todo’s URL. The second shows "Buy milk". If you restart the server and read the list again, the todo is still there, because the app saves it to a file called `my_app.db`.
+
+You can send the same requests from [Swagger UI](http://127.0.0.1:8000/docs) in your browser.
 
 ## Write a failing test
 
-Stop the server with Ctrl+C. From `my_app`, append this test to `tests/test_http.py`. The file already imports the helpers.
+At the moment the API accepts a title made of nothing but spaces, because each space counts as a character. You’ll change it to trim titles and reject blank ones.
+
+Stop the server with Ctrl+C. In `my_app`, add this test to the end of `tests/test_http.py`. The file already imports everything the test uses.
 
 ```python
 async def test_todo_titles(tmp_path: Path) -> None:
@@ -45,15 +51,17 @@ async def test_todo_titles(tmp_path: Path) -> None:
     assert listed.json() == [created.json()]
 ```
 
+Run it on its own.
+
 ```shell
 uv run pytest tests/test_http.py -k test_todo_titles
 ```
 
-The first assertion fails with `201` because the starter counts spaces toward the minimum length. This test uses a temporary database.
+It fails with `201 == 422`, which means the API accepted the blank title and saved it. The test uses its own temporary database, so your todos aren’t affected.
 
 ## Trim the title
 
-Replace `app/features/todos/schemas.py` with the following. Pydantic strips whitespace before checking the length, so a blank title never reaches the use case.
+The `CreateTodo` model describes what callers can send. Replace `app/features/todos/schemas.py` with this version, which removes the surrounding spaces before it checks the length.
 
 ```python
 from typing import Annotated
@@ -71,10 +79,16 @@ class Todo(BaseModel):
     completed: bool
 ```
 
+Because the rule is on the model, a blank title is rejected before your own code runs. Now run every check in the project.
+
 ```shell
 uv run tenchi check
 ```
 
-Every step should pass. The OpenAPI schema still says `minLength: 1`. The test covers the change in how the server treats spaces.
+Every step should pass, including your new test. You didn’t have to update the saved OpenAPI document, because the published rule is still a minimum length of 1. What changed is how the server treats spaces, and your test covers that.
 
-Next, [trace a request](/concepts), [extend todos](/build-a-feature) or [build a new feature](/new-feature).
+## Next steps
+
+- [Core concepts](/concepts) follows the request you just sent through the code.
+- [Add an endpoint](/build-a-feature) lets people mark a todo complete.
+- [Build a new feature](/new-feature) creates private bookmarks from scratch.

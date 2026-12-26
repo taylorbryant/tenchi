@@ -1,10 +1,14 @@
 # Authentication
 
-Authenticate the request in a hook. Check what that user may do inside the use case.
+Authentication works out who is making a request. Authorization decides what they’re allowed to do. In Tenchi, a hook handles the first part before your code runs, and each use case handles the second.
 
-## Read the bearer token
+Tenchi doesn’t include a login system. You connect your own identity provider, and this page shows where it fits. For a complete example with code you can run, follow [Secure the todos API](/secure-todos).
 
-Give `AppContext` an optional `user`. Supply a token directory that returns a verified user or `None`. Declare `unauthorized` as a `401` [application error](/errors).
+## Identify the caller
+
+A hook is a function that runs on every request before the input is validated. This one reads a bearer token, looks up the user and adds them to the context.
+
+It assumes three things in your app: `AppContext` has an optional `user` field, `TokenDirectory` is a port that returns a verified user or `None`, and `unauthorized` is a [declared error](/errors) with status `401`.
 
 ```python
 from dataclasses import replace
@@ -33,7 +37,9 @@ def create_bearer_hook(tokens: TokenDirectory) -> Hook:
     return authenticate
 ```
 
-Include `unauthorized` in the protected route group’s errors. Register the hook in the starter’s [`build_app`](/server#build-the-application) and keep its database lifespan.
+The context can’t be changed, so the hook returns a copy with the user filled in. Because it runs before validation, someone without a valid token can’t learn anything about your inputs from error messages.
+
+Pass the hook to `create_app` in the starter’s [`build_app`](/server#build-the-app), and keep the lifespan that opens the database.
 
 ```python
 return create_app(
@@ -44,11 +50,17 @@ return create_app(
 )
 ```
 
-Use `public=True` only on intentionally public contracts. The hook reads this flag. The flag alone does not enforce access.
+Then add `unauthorized` to the errors of the route group it protects. Without that, a missing token turns into a `500`.
 
-## Authorize in the use case
+## Public endpoints
 
-Check identity again so calls from scripts and workers follow the same rule. For membership, fetch the subject through a port and ask a pure policy.
+The hook skips any contract marked `public=True`, and the OpenAPI document shows those endpoints as open. Everything else needs a token, so a new endpoint is protected unless you say otherwise.
+
+**The flag has no effect without a hook.** `public=False` is the default, and it doesn’t protect an endpoint by itself. Health checks and the OpenAPI document are public to begin with, and both accept `public=False`.
+
+## Check permissions
+
+The use case decides whether this user can do this thing. It checks for a user again, even though the hook already did, because a script or a worker can call the same function without going through HTTP.
 
 ```python
 async def get_project(
@@ -60,8 +72,18 @@ async def get_project(
     return ensure_can_view_project(user, project, project_id=params.project_id)
 ```
 
-Return the same not-found error for absent and inaccessible records. For owner-only records, derive the scope from the authenticated user and include it in every read and write.
+`require_user` raises `unauthorized` if there’s no user. The rule itself lives in the feature’s `policy.py`, in this case as `ensure_can_view_project`. It’s a plain function that takes the user and the record and doesn’t touch the database, so you can test every combination directly.
+
+### Hide records people can’t see
+
+When someone asks for a record that isn’t theirs, return the same "not found" error you’d use if it didn’t exist. A "forbidden" error would confirm that the ID is real.
+
+### Records with one owner
+
+If each record belongs to one person, put the owner in the query rather than checking afterwards. Build the owner from the signed-in user, pass it to every repository method and include it in the SQL for reads and writes. That way, a method can’t forget to check.
 
 ## Test two users
 
-Create a record as Alice. As Bob, try to list it and change it. Confirm Alice’s copy is unchanged. See [secured todos](/secure-todos) for protected updates or [private bookmarks](/new-feature) for public and private routes in one app.
+Permission bugs usually show up when a second person is involved. Create a record as Alice, then try to list it and change it as Bob. Afterwards, check that Alice’s record is unchanged.
+
+[Secure the todos API](/secure-todos) has these tests written out. [Build a new feature](/new-feature) shows public and private endpoints in the same app.

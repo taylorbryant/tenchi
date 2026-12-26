@@ -1,10 +1,12 @@
 # Use cases and ports
 
-A use case is an async function. Pass in the data it needs and an application context containing its dependencies.
+A use case is the async function that does the work for an endpoint. A port is an interface that says what the function needs from the outside world, such as a place to save todos. Keeping them separate means you can test the function without a database and change the database without touching the function.
+
+This page builds the `create_todo` use case from the [starter app](/getting-started).
 
 ## Define a port
 
-In `app/features/todos/ports.py`, describe the operations your feature needs.
+A port is a `typing.Protocol` that lists operations. It lives with the feature, in `ports.py`, and describes what the feature needs without saying how it’s done.
 
 ```python
 from typing import Protocol
@@ -18,9 +20,11 @@ class TodoRepository(Protocol):
     async def list(self) -> list[Todo]: ...
 ```
 
-## Pass it through the context
+Add operations as you need them. A port that only has the methods your use cases call is easier to implement and to fake in a test.
 
-In `app/server/context.py`, depend on the protocol. Any object with matching methods can fill this role.
+## Add it to the context
+
+The context is a dataclass that carries your dependencies into each use case. It’s defined in `app/server/context.py`.
 
 ```python
 from dataclasses import dataclass
@@ -33,9 +37,11 @@ class AppContext:
     todos: TodoRepository
 ```
 
-## Write the function
+The type here is the port rather than a particular class, so any object with matching methods will work. The dataclass is frozen because each request gets its own context, and nothing should change it halfway through.
 
-In `app/features/todos/use_cases/create_todo.py`, take one argument for each declared input plus `context`.
+## Write the use case
+
+A use case takes one parameter for each input its [contract](/contracts#inputs) declares, plus `context`. It returns the type the contract promises. This one goes in `app/features/todos/use_cases/create_todo.py`.
 
 ```python
 from app.server.context import AppContext
@@ -47,14 +53,13 @@ async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
     return await context.todos.create(title=request.title)
 ```
 
-The [server](/server) can supply a SQLite repository. A [test](/testing) can supply a memory repository. Neither requires a change to this function.
+The parameter names matter. A contract with a request body passes `request`, one with path fields passes `params`, and so on. If they don’t match, the app won’t start and the error tells you which parameter is wrong.
 
-## Try an adapter
+A use case returns plain data. Status codes and headers belong to the [route](/server), so the same function works when there’s no HTTP request at all.
 
-This memory adapter also supports `get` for tests that read a single record.
+## Write an adapter
 
-<details id="memory-repository">
-<summary>app/infra/memory_todo_repository.py</summary>
+An adapter is a class that implements the port. This one keeps todos in memory, which is all most tests need. It goes in `app/infra/memory_todo_repository.py`.
 
 ```python
 from uuid import uuid4
@@ -78,4 +83,10 @@ class MemoryTodoRepository:
         return list(self._todos.values())
 ```
 
-</details>
+It doesn’t have to inherit from `TodoRepository`. If the methods match, a type checker accepts it. This version also has a `get` method for tests that read a single todo.
+
+The starter’s SQLite adapter has the same methods and runs SQL instead. The [server](/server) gives SQLite to real requests, and your [tests](/testing) can use this one.
+
+## Calling a use case without HTTP
+
+Because a use case is a plain function, you can call it from anywhere you can build a context. Scripts, [background jobs](/jobs), [tasks](/tasks) and [tools](/tools) all do this. They pass their input as `request`, so a function that takes `params`, `query` or `headers` needs a [small wrapper](/execution#adapt-http-inputs) first.

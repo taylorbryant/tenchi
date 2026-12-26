@@ -48,8 +48,9 @@ describe("documentation", () => {
   test("navigation keeps each topic in one section", () => {
     expect(docsSections.map((section) => section.label)).toEqual([
       "Get started",
+      "Tutorials",
       "Building an API",
-      "Development",
+      "Checks and coding agents",
       "Background work",
       "Production",
       "AI and tools",
@@ -57,10 +58,11 @@ describe("documentation", () => {
     ]);
     expect(new Set(docsRoutes.map((r) => r.path)).size).toBe(docsRoutes.length);
     expect(getSectionLabel("/getting-started")).toBe("Get started");
-    expect(getSectionLabel("/agents")).toBe("Get started");
-    expect(getSectionLabel("/new-feature")).toBe("Building an API");
+    expect(getSectionLabel("/new-feature")).toBe("Tutorials");
+    expect(getSectionLabel("/contracts")).toBe("Building an API");
+    expect(getSectionLabel("/agents")).toBe("Checks and coding agents");
     expect(getSectionLabel("/troubleshooting")).toBe("Reference");
-    expect(getSectionLabel("/mcp")).toBe("Development");
+    expect(getSectionLabel("/mcp")).toBe("Checks and coding agents");
     expect(getSectionLabel("/tool-mcp/")).toBe("AI and tools");
   });
 

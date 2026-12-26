@@ -1,10 +1,12 @@
 # Troubleshooting
 
-Start in the app root. For a failed request, keep the status, error code, `x-tenchi-error-source` and [request ID](/errors#trace-a-failure). For a failed check, find the first failing step in `uv run tenchi check`.
+This page helps you work out why something isn’t working, starting from what you can see. Run the commands from your project’s root folder.
+
+If a request failed, note its status, its error code, the `x-tenchi-error-source` header and the [request ID](/errors#trace-a-failure). If a check failed, run `uv run tenchi check` and start with the first step that isn’t passing.
 
 ## A new route returns 404
 
-Run `uv run tenchi routes`. If the method and path are missing, bind the contract with `route(...)` and include the feature’s group in `app/server/routes.py`.
+Most likely the route isn’t part of your app yet. Run `uv run tenchi routes` to see the ones that are. If yours isn’t listed, connect the contract with `route(...)` and add the feature’s group to `app/server/routes.py`.
 
 ```python
 from app.features.bookmarks.routes import routes as bookmark_routes
@@ -12,57 +14,86 @@ from app.features.bookmarks.routes import routes as bookmark_routes
 api_routes = route_group(todo_routes, bookmark_routes)
 ```
 
-Keep `api_routes` inside the outer `routes` group. If the operation is listed, check its prefix and path parameters. A declared `404` with source `app` came from application code. Check ownership before changing the route.
+`api_routes` also has to be inside the outer `routes` group.
+
+If the route is listed, look at its path, including any prefix. A trailing slash counts, so `/todos/` isn’t the same as `/todos`.
+
+If the `404` has `x-tenchi-error-source: app`, the route worked and your own code said the record doesn’t exist. Check whether the record belongs to someone else before you change the route.
 
 ## RouteBindingError at startup
 
-For `must accept a 'request' argument`, compare the [contract inputs](/contracts#choose-the-input) with the async function. A contract with `request=CreateTodo` and `response=Todo` needs a matching signature.
+The function doesn’t match its contract. An error such as `must accept a 'request' argument` tells you which part is missing.
+
+A contract with `request=CreateTodo` and `response=Todo` needs a function like this one.
 
 ```python
 async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
     return await context.todos.create(title=request.title)
 ```
 
-Use `params` for path values and `query` for query values. Run `uv run tenchi routes` again to check the binding.
+The parameter is called `params` for values in the path and `query` for the query string. [Inputs](/contracts#inputs) has the full list. Run `uv run tenchi routes` again to see if it’s fixed.
 
 ## The context factory expects lifespan state
 
-If startup says `no lifespan= was provided`, check the arguments of `create_context`. The starter takes a database path, so pass `lifespan=create_lifespan(database_path)` to [create_app](/reference#tenchi-server-create_app). Without a lifespan, supply a zero-argument factory.
+If the error says `no lifespan= was provided`, your `create_context` takes an argument but nothing supplies it. In the starter that argument is the database path, so pass `lifespan=create_lifespan(database_path)` to [`create_app`](/server#lifespan-and-context). If you don’t need a lifespan, remove the argument.
 
 ## A request returns 422
 
-Use [open_http](/testing#check-invalid-input) to see the server response. The typed client can reject invalid input before sending a request. Compare the JSON, parameter names and required headers with the operation in `/docs`.
+The input doesn’t match the contract. The `details` in the response say which fields are wrong. Compare what you sent with the endpoint in `/docs`, including the field names and any required headers.
 
-For example, `{"title": ""}` fails the starter’s minimum length. Retry with `{"title": "Buy milk"}`. A `415` instead means you should check `Content-Type` against the contract’s request media type.
+For example, `{"title": ""}` fails in the starter because a title needs at least one character.
+
+If you’re writing a test, use [`open_http`](/testing#check-invalid-input) to see this response. The typed client checks the input first, so the request never reaches the server.
+
+A `415` is different. It means the `Content-Type` header is missing or isn’t what the contract expects.
 
 ## An expected 401 or 404 becomes 500
 
-Check for `x-tenchi-error-source: framework`. If the hook or use case raised `AppError`, declare that error on the contract or its group. For example, a bearer hook that raises `AppError(unauthorized)` needs `errors=(unauthorized,)` on the protected group.
+If the response has `x-tenchi-error-source: framework`, your code probably raised an error that the contract doesn’t list. Tenchi turns those into a `500`. Add the error to the contract or its route group. A hook that raises `AppError(unauthorized)`, for example, needs `errors=(unauthorized,)` on every route it protects.
 
-Pass group errors to [Client](/reference#tenchi-client-client) too. If the declaration is correct, inspect server logs and the returned body and headers against the [response contract](/responses). Keep private diagnostics out of the response.
+If you declare an error on a group, [pass it to the client](/client#handle-a-failure) as well.
+
+If the error is declared, look in the server’s logs. The function may have returned something that doesn’t match its [response](/responses#how-responses-are-checked).
 
 ## Doctor flags an unguarded use case
 
-`TENCHI_DOCTOR_AUTHORIZATION_INCONSISTENT` appears when some use cases check identity and others don’t. Add a guard such as `require_user(context.user)` to protected functions.
+`TENCHI_DOCTOR_AUTHORIZATION_INCONSISTENT` means that some of your use cases check for a user and others don’t. Once one does, `doctor` expects all of them to, because a missing check is easy to overlook. Add one, such as `require_user(context.user)`.
 
-For a deliberately public endpoint, set `public=True` on the contract and put `# doctor: public` in the use case module. The [authentication hook](/authentication) reads the flag. Only the static check reads the comment.
+If an endpoint is meant to be public, set `public=True` on its contract and put `# doctor: public` at the top of the use case’s file. The first one tells your [authentication hook](/authentication#public-endpoints) to let people in. The second one only tells `doctor` that it’s on purpose.
 
 ## Generated tests fail immediately
 
-`TENCHI_DOCTOR_GENERATED_INCOMPLETE` marks unfinished work from `--from-contract`. Implement the use case and replace the failing test with assertions about its behavior. Remove both `# tenchi: incomplete` comments. If you saved a [change plan](/change-plans), keep the test name and direct call.
+They’re meant to. When you generate a use case with `--from-contract`, the function is empty and its test fails, so you can’t forget to finish it. `TENCHI_DOCTOR_GENERATED_INCOMPLETE` is part of the same reminder.
+
+Write the function, replace the test with a real one and remove both `# tenchi: incomplete` comments. If you’re using a [change plan](/change-plans), keep the test’s name.
 
 ## The policy step fails
 
-If you added `app/server/jobs.py`, add `jobs = true` under `[verify]` in `tenchi.toml`. Use `tools` or `evaluations` for those groups. Check the [policy example](/cli#example-policy-with-all-stages), then rerun `uv run tenchi check`.
+Your app uses something that `tenchi.toml` doesn’t mention. If you added `app/server/jobs.py`, for example, add `jobs = true` under `[verify]`. The same goes for `tools` and `evaluations`. Here’s an [example with every option](/verification#example-policy-with-all-stages).
 
 ## The OpenAPI snapshot is stale
 
-Run `uv run tenchi openapi --diff openapi.json` before writing anything. Revert unintended changes. For an accepted change, run `uv run tenchi openapi --write openapi.json` and repeat `uv run tenchi check`.
+Your API has changed since you last saved its description. Look at the difference first.
 
-If the diff is empty but the snapshot check fails, compare the generated document with the file. [Compatibility and exact snapshot matching](/openapi) answer different questions.
+```shell
+uv run tenchi openapi --diff openapi.json
+```
+
+If you didn’t mean to change something, undo it. If you did, save the new version with `uv run tenchi openapi --write openapi.json` and run `uv run tenchi check` again.
+
+If there’s no difference but the check still fails, the file itself has changed in a way that doesn’t affect callers, such as its formatting. Saving it again fixes that.
 
 ## Check passes but verify fails
 
-Inspect `uv run tenchi verify --base-ref origin/main --json` with the ref from before your edits. Confirm `baseline.commit` is the intended commit. Read `errors`, `policy.requirements` and the failing stage.
+`verify` compares your work with an older commit, so it can find problems that `check` can’t. Start with the output for people to read.
 
-If `openapi.status` is `incompatible`, find the affected operation in `openapi.changes`. Restore compatibility or plan a migration. For `review required`, inspect the unclassified change. Rewriting today’s snapshot leaves the historical result unchanged. See the [title limit example](/agents#check-and-verify).
+```shell
+uv run tenchi verify --base-ref origin/main
+```
+
+- **OpenAPI is incompatible.** You’ve made a change that would break existing callers. Undo it, or plan how they’ll move over. Saving a new snapshot doesn’t help, because the older version is still different. The [coding agent guide](/agents#check-and-verify) has an example.
+- **OpenAPI needs a review.** Tenchi found a change that it can’t judge. Look at it yourself.
+- **The policy is weaker.** Something in `tenchi.toml` that used to be required has been turned off.
+- **The source changed.** A test or a tool [left files behind](/cli#source-changed-during-verification).
+
+Also check that you’re comparing with the right commit. It should be from before your change.

@@ -1,13 +1,14 @@
 # Operational tasks
 
-Use a task for work an operator starts, such as repairing a record or rebuilding an index.
+A task is a command that someone runs by hand, such as repairing damaged records or filling in a new column. It runs one of your use cases from the terminal, with the same database setup as your server. The input is validated before anything happens, so a typo can’t start the wrong job.
 
-## Register a task
+Tasks don’t run on a schedule or retry on their own. For work that comes from a queue, use a [job](/jobs).
 
-Give the use case a typed request and result. This example defaults to a dry run. Your repository must honor that flag.
+## Write the function
 
-<details id="repair-use-case">
-<summary>Repair use case</summary>
+This task looks for projects with a damaged member list and repairs them. It starts with a use case that takes an input model and returns a result.
+
+### Repair use case
 
 ```python
 from pydantic import BaseModel
@@ -39,10 +40,11 @@ async def repair_project_members(
     )
 ```
 
-</details>
+`dry_run` is `True` unless you say otherwise, so running the task without any options is safe. The model only carries the setting. Your repository has to respect it.
 
-<details id="bind-the-function-in-app-features-projects-tasks-py">
-<summary>Bind the function in app/features/projects/tasks.py</summary>
+## Give it a name
+
+Tasks for a feature go in its `tasks.py`, here `app/features/projects/tasks.py`. The name is what people type to run it, so choose one you can keep.
 
 ```python
 from tenchi.tasks import task, task_group
@@ -59,14 +61,9 @@ repair_project_members_task = task(
 tasks = task_group(repair_project_members_task)
 ```
 
-</details>
+## Create the runner
 
-## Compose the runner
-
-Expose a `runner` with a context factory and the application lifespan. Omit the observer and its import if your project has none.
-
-<details id="app-server-tasks-py">
-<summary>app/server/tasks.py</summary>
+The `tenchi task` command looks for a `runner` in `app/server/tasks.py`. It uses the same context factory and lifespan as your server, so tasks connect to the same database.
 
 ```python
 from app.features.projects.tasks import tasks as project_tasks
@@ -85,9 +82,11 @@ runner = create_task_runner(
 )
 ```
 
-</details>
+If your project doesn’t have an observer for [logs and metrics](/observability), leave out `observe_use_case` and its import.
 
-## Preview the repair
+## Run it
+
+List the tasks you have, then do a dry run.
 
 ```shell
 uv run tenchi task list
@@ -95,10 +94,16 @@ uv run tenchi task run projects.repair_members \
   --input '{"dry_run": true}'
 ```
 
-Review the counts and confirm the target environment before setting `dry_run` to `false`. This flag belongs to the example’s input model. Other tasks may write immediately.
+Look at the counts in the result, and check that you’re connected to the database you think you are. If both look right, run it again with `dry_run` set to `false`.
 
-## Plan for interruption
+Not every task has a dry run, because it’s part of this example’s input. Without one, a task makes its changes right away.
 
-Store progress and acquire any required lock in your application. Reuse the use case from a [worker](/execution) if the work needs scheduling or retries.
+If the task fails or returns something unexpected, its transaction is rolled back.
 
-Running tasks over [agent MCP](/mcp) requires `--allow-task-runs`.
+## Who can run a task
+
+A task uses the credentials of whoever runs it, and your authentication hooks don’t apply. Treat access to the terminal as access to the task. A coding agent connected through [MCP](/mcp) can list your tasks, but it can’t run them unless you start the server with `--allow-task-runs`.
+
+## Long-running tasks
+
+Tenchi doesn’t save progress or stop two people from running the same task at once. If a task takes a long time, have it work in batches and record where it got to, so you can run it again after an interruption. Use a database lock if two runs could get in each other’s way.

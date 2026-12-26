@@ -1,14 +1,25 @@
 # Choosing a framework
 
-Choose based on where you want to define the API and how much structure you want the project to share.
+This page helps you decide whether Tenchi suits your project. It’s a good fit if you want your API described in one place and checked for breaking changes, and you don’t mind connecting your own database and services. If you’d rather have more built in, one of the other frameworks below may save you time.
 
 ## When Tenchi fits
 
-Try Tenchi if you want to declare an endpoint once, call it from a typed client and review API changes against Git. The [project layout](/architecture) gives people and coding agents predictable places to find code.
+- Other Python code calls your API, and you’d like it to share the same types and errors.
+- You need to know when a change would break existing callers.
+- The same operation runs from an endpoint, a worker and a script.
+- People and coding agents both work on the code, and you want them to find things in the same place.
 
-The tradeoff is explicit wiring. You choose your database and queue, write adapters and connect them to the server.
+## What you give up
 
-## Other starting points
+Tenchi asks for more structure than a single-file framework. An endpoint usually means a contract, a function and a route in separate files, and you connect them yourself.
+
+It also leaves a lot to you. There’s no ORM, admin UI, template engine, WebSocket support or built-in login. You choose your database and queue, write the code that talks to them and pass it in. The result is easy to follow and test, but it’s more work on the first day.
+
+Tenchi is also [pre-1.0](/stability), so a minor release can change its API.
+
+## Other frameworks
+
+Python has several good frameworks for APIs. These are worth a look if you want something different.
 
 | If you want | Explore |
 | --- | --- |
@@ -17,6 +28,10 @@ The tradeoff is explicit wiring. You choose your database and queue, write adapt
 | A framework with integrated ASGI features | [Litestar](https://docs.litestar.dev/latest/) |
 | An API inside an existing Django project | [Django Ninja](https://django-ninja.dev/) |
 
+Tenchi is built on Starlette and Pydantic. You can pass Starlette middleware to a Tenchi app and return a Starlette response when you need to stream a file, so choosing Tenchi doesn’t cut you off from that ecosystem.
+
+FastAPI also validates with Pydantic. The main difference is where the endpoint is described. In FastAPI, the route function is the endpoint. In Tenchi, the contract is separate from the function, which is why a client can import it and a worker can call the function without HTTP.
+
 ## Try one change
 
-[Add an endpoint](/build-a-feature) that updates a record. Check how easily you can find its callers, test the rule without a server and tell whether existing clients can keep using it.
+The first endpoint doesn’t tell you much about a framework. A change to an existing one tells you more. Try [adding an endpoint](/build-a-feature) that updates a record, and see how long it takes to find the code, test the rule without a server and tell whether existing clients will keep working.

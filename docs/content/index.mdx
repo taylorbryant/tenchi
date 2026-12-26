@@ -1,10 +1,12 @@
 # Tenchi
 
-A Python framework for building APIs with typed contracts and plain async functions.
+Tenchi is a Python framework for building APIs. You describe each endpoint once, and Tenchi uses that description to validate requests, generate OpenAPI docs and give you a typed Python client. The code behind an endpoint is a plain async function, so you can call it from a test or a background worker without starting a server.
+
+Every project also comes with commands that show how a feature fits together and check a change before you merge it. They work the same way for you and for a [coding agent](/agents).
 
 ## Start a project
 
-You’ll need Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+You’ll need Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
 
 ```shell
 uvx tenchi new my_app
@@ -13,13 +15,13 @@ uv sync
 uv run tenchi dev
 ```
 
-Open [localhost:8000/docs](http://127.0.0.1:8000/docs) to try the todos API. Then [make your first change](/getting-started).
+This creates a working todos API that saves to SQLite. Open [localhost:8000/docs](http://127.0.0.1:8000/docs) to try it in your browser, then follow the [quickstart](/getting-started) to make your first change.
 
-The starter includes `AGENTS.md` and [MCP configuration](/mcp). A [coding agent](/agents) can inspect the app, preview new files and run the same checks you do.
+If you already have a Python project, you can [add one endpoint to it](/existing-project) instead.
 
 ## How it works
 
-A contract defines the request and response. A route connects it to the function that handles the request.
+A **contract** describes one endpoint: its URL, what callers can send and what they get back. A **route** connects the contract to the function that does the work.
 
 ```python
 from tenchi.contracts import contract
@@ -35,16 +37,28 @@ async def greet(context: object) -> str:
 hello_route = route(hello, greet)
 ```
 
-Tenchi checks the function signature when you bind the route. The same contract drives request validation, [OpenAPI](/openapi) and the [Python client](/client).
+When you connect the two, Tenchi compares the function’s signature with the contract. A missing argument or a wrong return type fails as your app starts, rather than on somebody’s first request.
 
-[Trace a request](/concepts) or [build a private bookmarks API](/new-feature).
+[Core concepts](/concepts) follows a request through each part, from the contract to the database.
+
+## What’s included
+
+- **Validation in both directions.** Requests are checked before your function runs, and responses are checked before your database transaction commits.
+- **A typed client.** [Python code can call your API](/client) using the same contracts, so it knows what to send and which errors to expect.
+- **OpenAPI and Swagger UI.** The [document](/openapi) comes from your contracts, and Tenchi can tell you when a change to it would break existing callers.
+- **Tools for coding agents.** The starter has an `AGENTS.md` file and an [MCP server](/mcp), so an agent can inspect your app, preview new files and run the same checks you do.
+- **Optional extras.** You can add [background jobs](/jobs), [maintenance tasks](/tasks) and [tools for AI callers](/tools) when your app needs them.
+
+Tenchi doesn’t include an ORM, a queue or a login system. You choose those and connect them through small interfaces that your app owns. [Choosing a framework](/comparisons) covers when that’s a good trade.
 
 ## Check a change
+
+One command runs all of the project’s checks.
 
 ```shell
 uv run tenchi check
 ```
 
-Run this after each change to check formatting, types, tests, project structure and saved API snapshots.
+It looks at formatting, types, tests and project structure, and tells you if your API no longer matches its saved description. [Checking and verifying changes](/verification) explains what each step does.
 
-If a step fails, [find the cause](/troubleshooting).
+Next, make a change in the [quickstart](/getting-started), or [build a private bookmarks API](/new-feature) from start to finish.

@@ -1,12 +1,14 @@
 # Releases and upgrades
 
-These guides cover Tenchi 0.21. Before 1.0, a minor release can change the public Python API.
+Tenchi hasn’t reached 1.0, so a minor release can change its Python API. This page explains how to upgrade an app safely and what to do for the latest versions. These guides cover Tenchi 0.21.
+
+To avoid surprises, keep your dependency within one minor version, as in `tenchi>=0.21,<0.22`.
 
 ## Update an app
 
-1. Read the [changelog](https://github.com/taylorbryant/tenchi/blob/main/CHANGELOG.md) for the versions you are crossing.
-2. Commit your working app and snapshots. Save the commit for comparison.
-3. Update the dependency and review the lockfile.
+1. Read the [changelog](https://github.com/taylorbryant/tenchi/blob/main/CHANGELOG.md) for each version between yours and the new one.
+2. Commit your work, so you have something to compare with.
+3. Update Tenchi and run the checks.
 
 ```shell
 BASE_REF=$(git rev-parse HEAD)
@@ -15,16 +17,20 @@ uv run tenchi check
 uv run tenchi verify --base-ref "$BASE_REF"
 ```
 
+`check` tells you if anything in your code needs to change. `verify` compares your API with the version from before the upgrade, so you’ll know if the new release changed how it’s described. If a snapshot is different, [look at the difference](/verification#snapshots) before you save a new one.
+
 ## Moving to 0.21
 
-If `check` reports a missing stage, add an entry under `[verify]` in `tenchi.toml` for each composed jobs, tools or evaluations group. See the [policy example](/cli#run-every-check).
+`tenchi check` has a new first step called `policy`. If your app uses jobs, tools or evaluations, each one needs a line under `[verify]` in `tenchi.toml`. The step tells you what’s missing, and there’s an [example with every option](/verification#example-policy-with-all-stages).
 
-For scripts parsing check results, find each step by name. The first step is `policy` and optional snapshot steps depend on the project.
-
-## Review compatibility
-
-Inspect [OpenAPI](/openapi) and manifest changes before writing snapshots. Validate `schema_version` when reading structured results. The CLI and coding-agent MCP share a version. Application MCP, manifests and change plans have their own versions.
+If you have a script that reads the results of `check`, look up each step by its name rather than its position.
 
 ## Upgrading from 0.19
 
-For direct `ToolRunner.call()` calls, catch [`ToolInputError`](/tools#handle-invalid-input) in place of Pydantic’s `ValidationError`. Read issue types from `exc.issues`.
+If your code calls `ToolRunner.call()`, catch [`ToolInputError`](/tools#handle-invalid-input) where you used to catch Pydantic’s `ValidationError`. The types of the problems are in `exc.issues`.
+
+## Formats that have their own version
+
+If you read Tenchi’s JSON output in your own tools, check `schema_version` before you use it. A change that would break your code gets a new number, but new fields can appear without one.
+
+The CLI and the [coding agent server](/mcp) share a version. [Application MCP](/tool-mcp), snapshots and [change plans](/change-plans) each have their own.

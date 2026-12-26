@@ -1,10 +1,12 @@
 # Change plans
 
-Record the files, signature and test you expect a generator to create. Use the plan to check the finished change.
+A change plan is a file that says what a finished change should contain: the function, its signature and a test that passes. You create it before the work starts, and [`tenchi verify`](/verification) checks it at the end. It’s most useful when someone else writes the code, such as a coding agent, and you want to know that they finished what was planned.
 
-## Preview the generation
+You don’t need one for everyday changes. Plans only cover new use cases that are generated from a contract.
 
-This example assumes a committed project and a new `create_project_contract` in `app/features/projects/contracts.py`. The use case and test must not exist yet.
+## Preview the files
+
+These examples add a `create_project` function to a projects feature. They assume that your work is committed, that you’ve already written `create_project_contract`, and that the function and its test don’t exist yet.
 
 ```shell
 uv run tenchi make use-case projects create_project \
@@ -12,9 +14,11 @@ uv run tenchi make use-case projects create_project \
   --dry-run --json
 ```
 
-## Save the plan
+This shows the files and the function signature, which Tenchi works out from the contract. Nothing is written.
 
-Use a Git ref from before the change. Add `--dry-run` to preview the plan without writing files.
+## Create the plan
+
+Run the command again with a path for the plan and the commit to compare with. To see the plan without writing any files, add `--dry-run`.
 
 ```shell
 uv run tenchi make use-case projects create_project \
@@ -24,28 +28,34 @@ uv run tenchi make use-case projects create_project \
   --json
 ```
 
-Keep the returned `plan_id` with your task, outside the edited files.
+You get three files: the function, a test and the plan. The function isn’t written yet and the test fails on purpose, so the project can’t pass its checks until somebody does the work.
 
-## Finish the code
+The result includes a `plan_id`. Save it somewhere outside the project, such as in the task description. A plan with different contents has a different ID, so this is how you’ll know that the plan being checked is the one you approved.
 
-Implement the function and replace the failing test. Remove both `# tenchi: incomplete` markers. Keep the test name and call the imported use case directly.
+## Do the work
 
-Bind the route in the feature’s `routes.py` and include its group in `app.server.routes:api_routes`. Review the [OpenAPI changes](/openapi) against the saved snapshot.
+1. Write the function and replace the failing test with a real one.
+2. Remove both `# tenchi: incomplete` comments.
+3. Connect the route in the feature’s `routes.py`, and include the feature in `api_routes` in `app/server/routes.py`.
+
+Keep the name of the test, and have it call the function directly. The plan looks for that exact test.
+
+A new endpoint changes your [API description](/openapi), so review the difference.
 
 ```shell
 uv run tenchi openapi --diff openapi.json
 ```
 
-Once you accept the changes, update the snapshot so the tests and `check` compare against the new API.
+Then save the new version and run every check.
 
 ```shell
 uv run tenchi openapi --write openapi.json
 uv run tenchi check --json
 ```
 
-## Verify the requested structure
+## Verify the plan
 
-Use the original `baseline.commit` even if the branch has moved.
+Pass the plan to `verify`, along with the commit it was created from. You’ll find that in the plan under `baseline.commit`. Use the commit itself, because a branch like `origin/main` may have moved since then.
 
 ```shell
 PLAN_BASE_SHA="<commit from the plan's baseline.commit>"
@@ -55,14 +65,15 @@ uv run tenchi verify \
   --json
 ```
 
-Compare the reported ID with the saved ID. A missing binding, changed signature, ambiguous test definition or skipped test fails the plan. Every collected invocation must pass setup, execution and teardown.
+Compare the ID in the result with the one you saved. The plan fails if any of these are true:
 
-## Verification terms
+- the function’s signature no longer matches the contract
+- the route isn’t connected
+- a `# tenchi: incomplete` comment is still there
+- the test was skipped, renamed or didn’t pass
 
-- **Baseline** means the Git commit before your change.
-- **Snapshot** means a saved description of an API, job, tool or evaluation policy.
-- **Receipt** means the verification result for the checked source and baseline.
+## What a plan can’t prove
 
-## What the receipt proves
+A plan shows that the work was finished and that its test ran and passed. It doesn’t show that the test is a good one, or that the function does the right thing. You still need to read both.
 
-The receipt records structure and execution in the project’s own pytest process. Review the assertions yourself. Use independent acceptance tests when the submitted project cannot be trusted.
+The test runs inside the project, so code in the project can affect the result. If you don’t trust whoever wrote it, run your own tests from outside.

@@ -1,26 +1,30 @@
 # Application tools
 
-Give a use case a stable name and a typed result so a machine can call it. The application supplies the caller’s identity.
+A tool is a use case that an AI agent can call. You give it a name, a description and a typed result, and the agent decides when to use it. Tenchi validates what the agent sends and what your function returns, and your own permission rules still apply.
+
+This page is about letting your users’ agents call your app. For an agent that works on your code, see [Coding agents](/agents).
 
 ## Set up tools
 
-For a new app, use `uvx tenchi new my_app --with tools`. In an existing app, preview the files first.
+For a new app, use `uvx tenchi new my_app --with tools`. In an existing one, preview the files first.
 
 ```shell
 uv run tenchi make capability tools --dry-run --json
 ```
 
-If the paths look right, run `uv run tenchi make capability tools`. Add `tools = true` under `[verify]` in `tenchi.toml`.
+If they look right, run the command again without `--dry-run`. It creates `app/server/tools.py`, a snapshot called `tools.json` and a test for it. Then add `tools = true` under `[verify]` in `tenchi.toml`, so your [checks](/verification) cover tools too.
 
-## Declare a read operation
+## Declare a tool
 
-The use case lists only projects owned by the verified user. Declare every error a caller may handle.
+This tool lists the caller’s projects. It uses an ordinary use case that finds the owner from the signed-in user, so an agent can only see what that user can see.
 
 ```python
 async def list_projects(context: AppContext) -> list[Project]:
     owner = require_owner_scope(context.user)
     return await context.projects.list_owned_by(owner)
 ```
+
+In the feature’s `tools.py`, describe the tool and connect it to the function.
 
 ```python
 # app/features/projects/tools.py
@@ -45,12 +49,17 @@ tools = tool_group(
 )
 ```
 
-## Provide the caller
+The agent reads the description to decide whether the tool is useful, so say plainly what it does. List every error the agent might need to react to. Anything else reaches it as a general failure, without details.
 
-Bind a runner to an authenticated user. Safety annotations such as `read_only` describe the operation. Keep authorization checks in the use case.
+If the tool takes input, add `request` with a model, and give the function a `request` parameter of the same type.
 
-<details id="runner-in-app-server-tools-py">
-<summary>Runner in app/server/tools.py</summary>
+`read_only` says that this tool doesn’t change anything, and `open_world=False` says that it only uses your app’s own data. Without `read_only`, a tool is treated as one that could delete or overwrite things. These labels help an agent decide what’s safe to call. **They don’t stop anything**, so keep the real checks in the use case.
+
+## Say who’s calling
+
+The agent never gets to say who it’s working for. Your app does. It checks who the user is first, then creates a runner that puts that user in the context.
+
+### Runner in app/server/tools.py
 
 ```python
 from collections.abc import AsyncGenerator
@@ -83,19 +92,22 @@ def create_user_tool_runner(
     )
 ```
 
-</details>
+You can then call a tool by name.
 
 ```python
 runner = create_user_tool_runner(database_path=path, user=user)
 projects = await runner.call("projects.search")
 ```
 
+The runner validates the input, opens a context for the call and checks the result before the transaction commits.
+
+It doesn’t limit how long a tool can run. If that matters, [set a deadline](/execution#deadlines) in the use case.
+
 ## Handle invalid input
 
-Catch `ToolInputError` before reporting validation issues. It exposes the tool name and issue types without rejected values or validator messages. An undeclared failure becomes `ToolInvocationError`.
+A model often gets the input wrong on its first try. When that happens, the runner raises `ToolInputError` before anything else runs. It tells you the tool’s name and what kinds of problems there were, but not the values, so you can pass it on safely.
 
-<details id="read-validation-issue-types">
-<summary>Read validation issue types</summary>
+### Read validation issue types
 
 ```python
 from typing import Any
@@ -110,19 +122,23 @@ async def move(runner: ToolRunner, arguments: dict[str, Any]) -> Any:
         return {"tool": exc.name, "issues": [issue["type"] for issue in exc.issues]}
 ```
 
-</details>
+An error that you didn’t declare, or an unexpected crash, becomes `ToolInvocationError`. The original error is attached to it for your logs.
 
-## Review the manifest
+## Change a tool safely
+
+Agents rely on your tools the way clients rely on your API, so `tools.json` keeps a record of them. Compare before you change it.
 
 ```shell
 uv run tenchi tools --diff tools.json
 ```
 
-After reviewing the changes, update the snapshot.
+Removing a tool, asking for more input or adding a new error can break an agent that uses it today. Once you’ve reviewed the changes, save them and run the checks.
 
 ```shell
 uv run tenchi tools --write tools.json
 uv run tenchi check
 ```
 
-To publish these tools to clients, use [Application MCP](/tool-mcp).
+## Let agents connect
+
+So far, only your own code can call these tools. [Application MCP](/tool-mcp) makes them available to agents that support MCP.

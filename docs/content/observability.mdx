@@ -1,22 +1,28 @@
 # Observability
 
-Track failed requests and slow operations without recording request bodies, tokens or model outputs.
+Tenchi can report how long each request took and whether it worked, so you can spot slow or failing endpoints. It has built-in support for OpenTelemetry, which most monitoring services accept. None of the reports include request bodies, tokens or user data.
 
 ## Install OpenTelemetry
+
+OpenTelemetry support is an optional extra, so install it along with the OpenTelemetry SDK.
 
 ```sh
 uv add "tenchi[otel]" opentelemetry-sdk
 ```
 
-## Observe the server
+You also need to set up an exporter, which sends the data to your monitoring service. That part belongs to your app, and the [OpenTelemetry guide for Python](https://opentelemetry.io/docs/languages/python/exporters/) explains it. Set it up before you create the observers. If you don’t have one, nothing is recorded.
 
-Create the observers once. In [`build_app`](/server#build-the-application), keep the starter’s lifespan and add both observers.
+## Report requests
+
+An observer is a function that Tenchi calls when something finishes. This creates a set of them.
 
 ```python
 from tenchi.opentelemetry import create_opentelemetry_observers
 
 telemetry = create_opentelemetry_observers()
 ```
+
+Add two of them to `create_app` in the starter’s [`build_app`](/server#build-the-app), and keep the lifespan that opens the database.
 
 ```python
 return create_app(
@@ -28,14 +34,17 @@ return create_app(
 )
 ```
 
-Configure the SDK provider and exporter in your application. Flush them during shutdown.
+`telemetry.request` reports each HTTP request, with its status and how long it took. `telemetry.use_case` reports the function on its own. If a request is slow but its function is fast, the time went somewhere else, such as opening the database or committing.
 
-## Measure retries
+The use case observer also works for [jobs](/jobs), [tasks](/tasks) and [tools](/tools), so you can measure the same function wherever it runs.
 
-Track the logical client call with `telemetry.client` and each attempt with `telemetry.client_attempt`. A successful call with several attempts can explain an increase in latency.
+Send any remaining data when your app shuts down, or you’ll lose the last few seconds.
 
-<details id="server-and-outbound-client-example">
-<summary>Use the same observers in an outbound client</summary>
+## Report calls to other services
+
+If your app calls another API with Tenchi’s [client](/client), it can report those too.
+
+### Use the same observers in an outbound client
 
 ```python
 from tenchi.client import Client
@@ -48,8 +57,22 @@ async with Client(
     inventory = await client.call(get_inventory_contract)
 ```
 
-</details>
+There are two observers because one call can take several attempts. `telemetry.client` reports the call as a whole, and `telemetry.client_attempt` reports each try. If calls succeed but take longer than usual, the attempts show you whether [retries](/client#retry-a-logical-call) are the reason.
 
-## Choose labels
+## Write your own observer
 
-Prefer the contract name, status and declared error code. Avoid raw URLs, user IDs and exception text. Store audit records that must survive a crash in the [business transaction](/database).
+An observer can be any function, so you can send the results to your own logs instead. Pass it to `create_app` in the same place. A request observer receives a `RequestOutcome` with the contract, the status, the duration and the request ID.
+
+Keep it quick, because the request waits for it. If it fails, Tenchi logs the error and carries on.
+
+Observers only see requests that match one of your routes. To count requests for unknown URLs, use ASGI middleware.
+
+## Choose what to record
+
+For metrics, group by things that only have a few possible values, such as the contract’s name, the status and the error code. A raw URL or a user ID creates a new series for every value, which gets slow and expensive.
+
+In logs, include the request ID so you can [find a specific request](/errors#trace-a-failure). Don’t log all the headers, because they include tokens and cookies.
+
+## Audit records
+
+Logs can be dropped or deleted, so don’t rely on them to show who changed what. If you need that history, save it in your database, in the same [transaction](/database) as the change.

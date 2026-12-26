@@ -1,10 +1,10 @@
 # Responses
 
-For a single success case, use `response=Todo` and `status=201`. Add a header function when the client also needs the new resource’s location.
+A successful response is described by the contract, so callers know its status, body and headers before they send anything. Most endpoints have one kind of success and only need `response` and `status`. This page also covers response headers, endpoints that can succeed in more than one way, and responses that aren’t JSON.
 
-## Return a header
+## One successful response
 
-The contract declares the header model. The route builds it from the returned todo.
+Set `response` to the type you return and `status` to the code. The default status is `200`. If the response has headers, declare a model for them and give the route a function that builds it.
 
 ```python
 class CreatedTodoHeaders(BaseModel):
@@ -32,14 +32,15 @@ route(
 )
 ```
 
-Use the same alias for writing and reading a field. Make a header optional if its value may be absent.
+The use case returns the todo and doesn’t know about the header. That keeps HTTP details in the route, so the same function still works from a script or a job.
+
+Use the same alias for reading and writing a header field, so the client can read what the server sends. If a header isn’t always there, make its field optional.
 
 ## Status-dependent responses
 
-For a PUT that creates or replaces a record, declare both responses. Have the use case return the result and a `created` flag. A presenter selects the matching definition.
+Some endpoints can succeed in different ways. A `PUT` that creates or replaces a record, for example, should return `201` when the record is new and `200` when it isn’t.
 
-<details id="put-example-with-200-and-201-responses">
-<summary>PUT example with 200 and 201 responses</summary>
+To support that, describe each response with `response(...)` and list them in the contract. The use case returns its result along with whatever decides the status, which here is a `created` flag. A function called a presenter then picks the matching response.
 
 ```python
 from dataclasses import dataclass
@@ -96,12 +97,18 @@ def present_put(result: PutTodoResult) -> PresentedResponse:
 put_todo_route = route(put_todo_contract, put_todo, present=present_put)
 ```
 
-</details>
+The body of `put_todo` is left out because it depends on your repository.
 
-For an empty result, use `response(None, status=204)` and `present(definition)`.
+If there’s nothing to send back, declare `response(None, status=204)` and return `present(definition)` without a body.
 
-## Constraints
+## How responses are checked
 
-Ordinary JSON must match its published schema and validate again from the emitted bytes. This happens before the request transaction commits. Keep schemas self-contained and make serialization aliases readable on input.
+Tenchi checks each JSON response before sending it. It converts your result to JSON, compares that with the published schema and reads it back using the same type. If something doesn’t match, the caller gets a generic `500`, and the details go to your logs.
 
-For files, streams or redirects, set `passthrough=True` on the response definition and present a Starlette `Response`. Its status, media type and declared headers must match.
+This happens before the request’s context closes, so a [database transaction](/database) opened there rolls back. You won’t end up with a saved record and a failed response.
+
+For the check to work, the type has to be able to read its own output. If you use separate names for input and output, add the output name to the accepted input names as well. Schemas also have to be self-contained, because Tenchi never downloads a remote one.
+
+## Files, streams and redirects
+
+To send something other than a normal body, set `passthrough=True` on the response definition and return a Starlette `Response` from the presenter. Tenchi sends it as it is, but still checks that the status, media type and declared headers match the contract. It can’t check the content of a stream.

@@ -41,6 +41,7 @@ import Testing from "@/content/testing.mdx";
 import ToolMcp from "@/content/tool-mcp.mdx";
 import Tools from "@/content/tools.mdx";
 import Troubleshooting from "@/content/troubleshooting.mdx";
+import Verification from "@/content/verification.mdx";
 import Webhooks from "@/content/webhooks.mdx";
 import type { DocsPath } from "@/lib/docs";
 
@@ -81,6 +82,7 @@ export const docsContent: Record<DocsPath, ComponentType> = {
   "/preflight": Preflight,
   "/deployment": Deployment,
   "/openapi": OpenApi,
+  "/verification": Verification,
   "/change-plans": ChangePlans,
   "/cli": Cli,
   "/agents": Agents,

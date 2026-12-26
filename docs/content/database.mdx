@@ -1,13 +1,12 @@
 # Database transactions
 
-Open shared resources once per process. Give each request a context that owns its transaction.
+A transaction groups several database changes so that they all succeed or none do. In Tenchi, each request gets its own, opened when the request starts and closed when it ends. If anything goes wrong in between, including an invalid response, the changes are undone.
 
-## Commit after validation
+Tenchi doesn’t include an ORM or a database driver. These examples use `aiosqlite`, and the same approach works with other drivers.
 
-Use an async context manager. Yield the repositories, roll back on failure or cancellation, and commit on normal exit. Tenchi validates an ordinary JSON response before leaving the context.
+## One transaction per request
 
-<details id="sqlite-example-with-a-shared-outbox-connection">
-<summary>SQLite example with a shared outbox connection</summary>
+Your context factory opens the transaction. Write it as an async context manager that creates the repositories, commits if the request succeeds and rolls back if it doesn’t.
 
 ```python
 from collections.abc import AsyncIterator
@@ -38,9 +37,13 @@ async def create_context(
             await connection.commit()
 ```
 
-</details>
+Both repositories share one connection, which is what puts their writes in the same transaction. If the todo is saved but the [outbox](/reliability) write fails, neither is kept. Don’t share one connection between requests, because their changes would get mixed together.
 
-When the lifespan yields the database path, Tenchi passes it to the context factory.
+Errors reach this function as exceptions, so it rolls back for all of these: a rejected login, an error from your use case, a timeout and a response that doesn’t match the contract. It catches `BaseException` rather than `Exception` because a cancelled request isn’t an ordinary exception.
+
+## Connect it to the app
+
+The database path comes from the [lifespan](/server#lifespan-and-context), which runs once when the server starts. Tenchi passes whatever it yields to the context factory.
 
 ```python
 app = create_app(
@@ -50,12 +53,11 @@ app = create_app(
 )
 ```
 
+With a database that has a connection pool, the lifespan opens the pool and the context factory borrows one connection from it for each request.
+
 ## Prevent lost updates
 
-Include the version you read in the update predicate. If the update returns no row, handle the conflict before reporting success.
-
-<details id="versioned-sql-update">
-<summary>Versioned SQL update</summary>
+If two people edit the same record at once, the second save can quietly overwrite the first. To prevent that, keep a version number on each row. When someone saves, include the version they started from and only update the row if it still matches.
 
 ```python
 cursor = await connection.execute(
@@ -69,10 +71,18 @@ row = await cursor.fetchone()
 return row_to_task(row) if row is not None else None
 ```
 
-</details>
+If the update returns nothing, somebody else changed the record first, or it no longer exists. Tell the caller about the conflict so they can look at the latest version and try again. The check and the update have to be one statement, because another write could happen between two.
 
-## Run migrations as a release step
+## Migrations
 
-Add columns before deploying code that needs them. Backfill existing rows, verify the result, then add constraints. Remove old columns only when every active version has stopped using them.
+Run migrations as a separate step when you release, before the new version starts taking requests. If every server ran them at startup, several could try at the same time.
 
-Use [preflight](/preflight) to check the expected schema version. Run migrations separately.
+During a release, the old and new versions of your app are often running together, so make each change in steps that both can live with.
+
+1. Add the new column or table.
+2. Deploy code that works with or without it.
+3. Fill in the existing rows. A [task](/tasks) works well for this.
+4. Add constraints, once the data is complete.
+5. Remove the old column after the last version that uses it is gone.
+
+You can add a [preflight check](/preflight) that confirms the database has the schema version your release expects.

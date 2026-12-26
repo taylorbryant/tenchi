@@ -1,15 +1,16 @@
 # Idempotency
 
-When a client times out after a write, retrying with the same key should return the saved result without performing the write twice.
+An operation is idempotent if doing it twice has the same effect as doing it once. That matters when a request times out, because the caller can’t tell whether it worked. If they try again, they might create a second record or charge someone twice.
 
-## Declare the key
+An idempotency key solves this. The caller sends a unique key with the request and uses the same key when they try again. Tenchi recognizes the key and returns the saved result, without doing the work a second time.
 
-Require a nonempty `Idempotency-Key` header and set `idempotency_key=True`. Declare the two idempotency errors and any [errors](/errors) your access checks can raise.
+## Accept a key
 
-This example uses [Taskboard’s shared errors](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/shared/errors.py) for missing identity (`401`), denied writes (`403`) and missing projects (`404`). If a route group already declares an error, omit it here and pass it to `Client(errors=...)`.
+The caller sends the key in an `Idempotency-Key` header. In the contract, declare that header, set `idempotency_key=True` and add the two errors that a repeated key can cause.
 
-<details id="task-creation-contract">
-<summary>Task creation contract</summary>
+This example creates a task in a project. The other three errors come from its permission checks: `401` when nobody is signed in, `403` when the user can’t write to the project and `404` when the project doesn’t exist. They’re defined in [Taskboard’s shared errors](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/shared/errors.py). If a route group already declares one of them, leave it out here.
+
+### Task creation contract
 
 ```python
 from pydantic import BaseModel, Field
@@ -49,16 +50,13 @@ create_task_contract = contract(
 )
 ```
 
-</details>
-
-The flag tells clients about the guarantee. The use case and its store must implement it.
+`idempotency_key=True` tells callers that retrying is safe, and it’s included in your OpenAPI document. **It doesn’t make it safe by itself.** The use case has to do that.
 
 ## Protect the write
 
-Authorize the caller before replay. Scope the key to the authenticated user and operation. Fingerprint the validated input.
+Wrap the part that changes something in `run_idempotently`.
 
-<details id="use-case-with-a-24-hour-replay-window">
-<summary>Use case with a 24-hour replay window</summary>
+### Use case with a 24-hour replay window
 
 ```python
 from tenchi.idempotency import fingerprint, run_idempotently
@@ -91,19 +89,42 @@ async def create_task(
     )
 ```
 
-</details>
+Four of these arguments decide what counts as a repeat.
 
-Use a durable `IdempotencyStore` in the same transaction as the write. A reservation lease limits how long an attempt owns the key. Replay retention starts when the work finishes.
+- `namespace` names the operation, so the same key can be used for something else.
+- `scope` says whose key it is. Use the signed-in user or their team, so nobody can get someone else’s result by guessing a key.
+- `key` is the value the caller sent.
+- `fingerprint` is a summary of the input. It lets Tenchi notice when the same key arrives with different data.
+
+`completed_ttl` is how long the result is kept after the work finishes, in seconds. Keep it at least as long as a caller might keep trying.
+
+Check permissions before calling `run_idempotently`, as this example does. Otherwise, someone who has lost access could still get the saved result.
+
+## What a repeated request gets
+
+When a key arrives again, the result depends on what happened the first time.
 
 | Repeated request | Result |
 | --- | --- |
-| Same input, complete | Return the stored typed result |
-| Same input, active reservation | `IDEMPOTENCY_IN_PROGRESS` |
+| Same input, and the first one finished | The saved result |
+| Same input, but the first one is still running | `IDEMPOTENCY_IN_PROGRESS` |
 | Different input | `IDEMPOTENCY_CONFLICT` |
 
-## Retry from a client
+If the work fails, the key is released so the caller can try again.
 
-Generate one key per logical write. Reuse it for all attempts.
+## Store the keys
+
+Tenchi doesn’t choose where keys are stored. In tests you can use `MemoryIdempotencyStore`. In production you’ll need a store of your own, which is a class that follows the `IdempotencyStore` protocol. [Taskboard has one for SQLite](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/infra/sqlite_idempotency.py).
+
+**Keep the keys in the same database and the same [transaction](/database) as the write.** If they’re stored somewhere else, a crash can leave you with a saved record and no key, and the next attempt creates a duplicate.
+
+While the work is running, the key is reserved for a limited time. If the reservation runs out first, another request can start the same work, so `reservation_ttl` should be longer than the work can take.
+
+To check that your store behaves correctly, run [`verify_idempotency_store`](/testing#test-your-own-store-adapters) against it.
+
+## Send a key
+
+Create one key for each thing the user means to do, and use it for every attempt. Tenchi’s [client](/client#retry-a-write) can do the retrying.
 
 ```python
 from uuid import uuid4
@@ -125,4 +146,8 @@ task = await client.call(
 )
 ```
 
-Use `MemoryIdempotencyStore` for tests. Check a production adapter with `verify_idempotency_store` from `tenchi.testing`.
+Don’t create the key inside a retry loop. A new key means a new operation.
+
+## Work outside the database
+
+A transaction can’t include an email or a call to another service. If that part succeeds and the rest fails, a retry does it again. Pass the key along if the other service accepts one, or [use an outbox](/reliability) to do that work after the commit.
