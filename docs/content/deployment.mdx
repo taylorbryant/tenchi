@@ -1,20 +1,31 @@
 # Deployment
 
-Run the generated Starlette app with an ASGI server. Reserve `tenchi dev` for local development.
+A Tenchi app is a standard ASGI app, so it runs anywhere you can run Python with a server such as Uvicorn. This page covers starting it, telling your platform when it’s healthy and releasing a new version.
 
-## Start the process
+`tenchi dev` is only for development. It restarts whenever a file changes, which you don’t want in production.
 
-Install Uvicorn in the release environment and run from the project root.
+## Start the server
+
+Install Uvicorn in the environment you deploy, and run this from the project’s root folder.
 
 ```shell
 uv run uvicorn app.server.asgi:app --host 127.0.0.1 --port 8000
 ```
 
-This binds to the local interface. Set the host and port to match your platform. Trust forwarded headers only from your proxy.
+This only accepts connections from the same machine, which is right if a proxy runs there too. In a container or on a hosting platform, you usually need `--host 0.0.0.0` and the port that the platform gives you.
+
+If you’re behind a proxy, set Uvicorn to trust forwarded headers from that proxy only. Otherwise, a caller can pretend to have any address.
 
 ## Separate liveness from readiness
 
-A liveness probe answers whether the process can respond. A readiness probe asks whether it should receive traffic. Add a short dependency check to the latter.
+Hosting platforms ask your app two different questions, and each needs its own URL.
+
+- **Is it alive?** If not, the platform restarts it. This check shouldn’t touch the database, because a restart won’t fix a database that’s down.
+- **Is it ready for traffic?** If not, the platform sends requests elsewhere for now. This check should make sure the database and anything else you need is available.
+
+### Readiness
+
+`health_route` creates a readiness check. It runs each function you give it, and returns `503` if one of them raises an error or takes too long.
 
 ```python
 from tenchi.health import health_route
@@ -27,12 +38,15 @@ readiness = health_route(
 )
 ```
 
-Register `readiness` in the server route group. Health routes are public by default. Keep probe output free of secrets and set `public=False` where authentication is required.
+`check_database` is a function you write. It receives the context and raises an error if the database doesn’t answer. Add `readiness` to the outer route group in `app/server/routes.py`.
 
-If creating the context opens a database connection, even a basic Tenchi route can fail during an outage. Put `/live` outside the request context and forward the API lifespan. For this setup, serve `app.server.deployment:app`.
+Health checks are public by default, so don’t include anything private in them. If your platform can sign in, set `public=False`.
 
-<details id="liveness">
-<summary>app/server/deployment.py</summary>
+### Liveness
+
+Every Tenchi route opens the request’s context first. In the starter, that opens the database, so even a simple route fails when the database is down. A liveness check has to sit outside of that.
+
+This file wraps your app in a small Starlette app with its own `/live` URL. It also passes on the lifespan, because Starlette doesn’t start one for an app that’s mounted inside another.
 
 ```python
 # app/server/deployment.py
@@ -63,8 +77,14 @@ app = Starlette(
 )
 ```
 
-</details>
+Save it as `app/server/deployment.py`, and start `app.server.deployment:app` instead of the usual one. The rest of your URLs stay the same.
 
-## Release sequence
+## Release a new version
 
-Run [migrations](/database) once. Run [preflight](/preflight) for the new version, start workers, then shift traffic when readiness passes. Allow in-flight requests to finish before closing pools during shutdown.
+1. Run [migrations](/database#migrations) once.
+2. Run [preflight checks](/preflight) for the new version.
+3. Start the new workers, if you have any.
+4. Start the new servers, and send them traffic once their readiness check passes.
+5. Stop the old servers. Let them finish the requests they’re handling before their database connections close.
+
+During a release, both versions are running, so each step has to work with the other version. Think about how you’d go back, too. The old version needs to work with the new database.

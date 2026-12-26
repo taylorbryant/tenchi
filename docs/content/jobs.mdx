@@ -1,20 +1,22 @@
 # Background jobs
 
-A job gives a queued message a stable name and a typed payload. Your queue handles storage, retries and acknowledgments.
+A job is work that happens after a request has finished, such as sending a notification. In Tenchi, a job is a message with a name and a typed payload. The part of your app that asks for the work and the part that does it both use the same description, so they can’t disagree about what’s in the message.
+
+Tenchi doesn’t include a queue. You choose where messages are stored and how they’re picked up, and Tenchi checks each message on the way in and on the way out.
 
 ## Set up jobs
 
-For a new app, use `uvx tenchi new my_app --with jobs`. In an existing app, preview the files first.
+For a new app, use `uvx tenchi new my_app --with jobs`. In an existing one, preview the files first.
 
 ```shell
 uv run tenchi make capability jobs --dry-run --json
 ```
 
-If the paths look right, run `uv run tenchi make capability jobs`. Add `jobs = true` under `[verify]` in `tenchi.toml`.
+If they look right, run the command again without `--dry-run`. It creates `app/server/jobs.py`, a snapshot called `jobs.json` and a test for it. Then add `jobs = true` under `[verify]` in `tenchi.toml`, so that your [checks](/verification) cover jobs too.
 
-## Declare a message
+## Declare a job
 
-Define `MemberAdded` in your project schemas with `project_id`, `project_name` and `user_id`. Keep the job name stable while older messages can reach a worker.
+These examples notify someone when they’re added to a project. The payload is a model called `MemberAdded`, with the fields `project_id`, `project_name` and `user_id`. It goes in the feature’s schemas.
 
 ```python
 # app/features/projects/jobs.py
@@ -31,9 +33,13 @@ member_added_job = job(
 )
 ```
 
-## Enqueue it
+Choose a name you can keep. Messages can sit in a queue for a while, and a worker finds the right handler by name. If you rename a job, the messages already waiting can’t be delivered.
 
-`job_message` validates the payload before it goes into the [outbox](/reliability). Save the message and the business change in one transaction.
+## Send a message
+
+`job_message` checks the payload and turns it into JSON. You then hand that to your queue.
+
+Here it goes into an [outbox](/reliability), which is a table in the same database as the project. Because both writes are in one transaction, you can’t end up with a new member and no message, or the other way around.
 
 ```python
 from tenchi.jobs import job_message
@@ -53,12 +59,13 @@ await context.outbox.enqueue(
 )
 ```
 
-## Handle delivery
+Put the facts the job needs in the payload, but leave out secrets. The worker can look up anything sensitive by its ID.
 
-Bind a use case in `app/server/jobs.py`. Give the dispatcher a fresh context for each delivery.
+## Handle a message
 
-<details id="notification-use-case">
-<summary>Notification use case</summary>
+The function that does the work is an ordinary [use case](/application). It takes the payload as `request`, along with the context.
+
+### Notification use case
 
 ```python
 async def notify_member_added(
@@ -71,10 +78,9 @@ async def notify_member_added(
     )
 ```
 
-</details>
+Connect the job to that function in `app/server/jobs.py`. This file also creates the dispatcher, which your worker will use.
 
-<details id="server-registration">
-<summary>Server registration</summary>
+### Server registration
 
 ```python
 # app/server/jobs.py
@@ -91,7 +97,7 @@ jobs = job_group(
 dispatcher = create_job_dispatcher(jobs=jobs)
 ```
 
-</details>
+In your worker, take a message from the queue and pass it to the dispatcher. Create a new context for each message, so that each one has its own transaction.
 
 ```python
 await dispatcher.dispatch(
@@ -101,19 +107,37 @@ await dispatcher.dispatch(
 )
 ```
 
-Acknowledge after commit. Make repeated deliveries safe.
+The dispatcher finds the function, checks the payload and runs it. If there’s no job with that name or the payload doesn’t fit, it raises an error before your function runs.
 
-## Review the message format
+## Handle failures
+
+Your worker decides what to do when a message fails. It helps to separate problems that will go away from ones that won’t.
+
+| Error | What it means | What to do |
+| --- | --- | --- |
+| `JobNotFoundError` | No job has this name | Set the message aside |
+| `JobPayloadError` | The payload doesn’t match the job | Set the message aside |
+| `JobResultError` | The function returned the wrong type | Undo its changes and set the message aside |
+| `AppError` | Your code raised one of its own errors | Decide based on the code |
+| A network or database error | Something is briefly unavailable | Undo its changes and try again later |
+
+Tell the queue that a message is done only after your transaction has committed. If the worker stops in between, the message comes back, so the function has to be [safe to run twice](/reliability#expect-duplicates).
+
+The dispatcher doesn’t limit how long a job can run. Set a time limit in your worker.
+
+## Change a job safely
+
+Messages written by the old version of your app can still be waiting when you deploy a new one. Before you change a payload, compare it with the snapshot.
 
 ```shell
 uv run tenchi jobs --diff jobs.json
 ```
 
-After reviewing the changes, update the snapshot.
+Once you’ve reviewed the changes, save them and run the checks.
 
 ```shell
 uv run tenchi jobs --write jobs.json
 uv run tenchi check
 ```
 
-Removing a job or narrowing its input can strand older messages. Deploy compatible consumers before producers.
+Removing a job or making its payload stricter is a breaking change, because older messages would no longer be accepted. When you deploy, start with the workers that can read both versions, then the code that sends the new one. If the two can’t be made compatible, give the new job a new name.

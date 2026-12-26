@@ -1,10 +1,10 @@
 # Python client
 
-Use the same contract on both sides of an HTTP call. Tenchi validates the input before sending it and reads the response into its declared type.
+If other Python code calls your API, it can import your contracts and use Tenchi’s client. The client knows what each endpoint accepts and returns, so your editor can catch a wrong field before you run anything. It also checks each response, so you find out right away if the server sends something unexpected.
 
 ## Send a request
 
-Import the starter’s `CreateTodo` and `create_todo_contract`. Inside an async function, point the client at your server.
+Create a client with the server’s address and pass it a contract. This example uses the starter’s `CreateTodo` and `create_todo_contract`, and it has to run inside an async function.
 
 ```python
 from tenchi.client import Client
@@ -16,10 +16,15 @@ async with Client(base_url="http://127.0.0.1:8000") as client:
     )
 ```
 
-Use `call_with_response` for headers, status and the selected response definition.
+`call` returns the response body, already converted to its declared type. Here, `todo` is a `Todo`. The arguments match the contract, so an endpoint with path fields takes `params` and one with a query string takes `query`.
 
-<details id="read-the-location-header">
-<summary>Read the Location header</summary>
+The input is validated before anything is sent. If it’s invalid, you get an error without a network request.
+
+## Read headers and status
+
+`call` only gives you the body. For the rest of the response, use `call_with_response`.
+
+### Read the Location header
 
 ```python
 async with Client(base_url="https://api.example.com") as client:
@@ -34,18 +39,25 @@ async with Client(base_url="https://api.example.com") as client:
     definition = created.definition
 ```
 
-</details>
+`created.definition` tells you which response you got, for endpoints that can [succeed in more than one way](/responses#status-dependent-responses).
 
 ## Handle a failure
 
-Catch `AppError` for a declared error. Pass any group-level definitions to `Client(errors=...)`. A response outside the contract raises `UnexpectedResponseError`. Handle HTTP transport failures separately.
+There are three kinds of failure, and each has its own exception.
+
+- **An error the contract declares** raises `AppError`. Its `definition` tells you which one, so you can handle `TODO_NOT_FOUND` differently from the rest.
+- **A response the contract doesn’t describe** raises `UnexpectedResponseError`. This covers an unknown status, a malformed body and a page from a proxy in between.
+- **A connection problem** raises an exception from `httpx`, which the client is built on.
+
+If the server declares errors on a route group, pass the same ones when you create the client, as in `Client(errors=(unauthorized,))`. The contract alone doesn’t mention them, so without this they’d be unexpected.
 
 ## Retry a logical call
 
-Use `retry_on` for error codes declared by the contract or client. Use `retry_on_statuses` to retry any failure with a selected HTTP status. This example supplies the `X-API-Version` header required by the [read contract](/contracts#path-and-header-example).
+By default, each call is sent once. To retry when a service is briefly unavailable, write a policy that says which failures are worth another try and when to give up.
 
-<details id="example-policy-for-a-read">
-<summary>Example policy for a read</summary>
+### Example policy for a read
+
+This one makes up to three attempts within five seconds. The contract comes from the [path and header example](/contracts#path-and-header-example), which needs an `X-API-Version` header.
 
 ```python
 from tenchi.client import Client
@@ -72,6 +84,14 @@ async def fetch_todo(client: Client, todo_id: str) -> Todo:
     )
 ```
 
-</details>
+A policy also retries connection errors, unless you turn that off. Use `retry_on_statuses` for statuses that a proxy or load balancer might return, and `retry_on` for the codes of errors you’ve declared.
 
-A valid `Retry-After` sets a minimum wait. If it exceeds the remaining budget or delay cap, the client stops. For writes, implement [idempotency](/idempotency) before enabling retries.
+The client waits a little longer after each attempt. If the server sends `Retry-After`, the client waits at least that long. When that’s more than the policy allows, it stops and raises the error it has.
+
+### Retry a write
+
+Sending a write twice could create two records, so the client refuses a retry policy for `POST`, `PUT`, `PATCH` or `DELETE` unless it has `allow_unsafe_methods=True`. Before you do, make the endpoint safe to repeat with an [idempotency key](/idempotency).
+
+## Use your own HTTP client
+
+For control over proxies, certificates or connection limits, create an `httpx.AsyncClient` and pass it as `http`. You’ll need to set its URL and headers and close it yourself.

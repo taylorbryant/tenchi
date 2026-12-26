@@ -1,10 +1,12 @@
 # Build a new feature
 
-Add private bookmarks to a fresh starter. Alice can save a URL and read it after a restart. Bob sees only his own bookmarks. The demo todos stay public.
+In this tutorial you’ll add a complete feature to a new app: private bookmarks. People will be able to save a URL and list the ones they’ve saved, and nobody will see anyone else’s. The starter’s todos will stay public, so you’ll also see how both kinds of endpoint work side by side.
+
+It covers everything from the API down to the database, and takes a few more files than [adding an endpoint](/build-a-feature).
 
 ## Create the feature
 
-Use Python 3.12+ and [uv](https://docs.astral.sh/uv/). Start in an empty directory.
+You’ll need Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Create a new app, then preview the files for a feature called `bookmarks`.
 
 ```shell
 uvx tenchi new my_app
@@ -13,17 +15,19 @@ uv sync
 uv run tenchi make feature bookmarks --dry-run
 ```
 
-Review the files under `app/features/bookmarks/` in the preview. Run the command again without `--dry-run` to create them.
+The preview lists the files it would add under `app/features/bookmarks/`. Run it again without `--dry-run` to create them.
 
 ```shell
 uv run tenchi make feature bookmarks
 ```
 
-Open each file name below and copy the full contents. Create missing files and keep everything else in the starter.
+Each file in the rest of this tutorial is complete. Open its name and copy the whole thing, creating the file if it doesn’t exist. Leave everything else in the starter alone.
 
 ## Define the API
 
-`POST /bookmarks` accepts an HTTP or HTTPS URL and returns the saved bookmark with `201`. `GET /bookmarks` returns a list. Reject extra input so a caller can’t choose an owner.
+There are two endpoints. `POST /bookmarks` takes an HTTP or HTTPS URL and returns the saved bookmark. `GET /bookmarks` returns your list.
+
+The owner isn’t part of the input. Because the model rejects fields it doesn’t know, a caller who tries to send one gets an error.
 
 <details id="app-features-bookmarks-schemas-py">
 <summary>app/features/bookmarks/schemas.py</summary>
@@ -71,9 +75,11 @@ list_bookmarks_contract = contract(
 
 </details>
 
-## Pass the user and storage
+## Describe the user and storage
 
-The server will supply the signed-in user. Every repository call takes an `OwnerScope` built from that user, including writes. The [port](/application) describes the two operations the feature needs.
+Next, define what the feature needs from the rest of the app: a signed-in user and somewhere to keep bookmarks.
+
+The [port](/application) lists two storage operations. Both take an `OwnerScope`, which is made from the signed-in user, so every read and write is tied to one person.
 
 <details id="app-shared-errors-py">
 <summary>app/shared/errors.py</summary>
@@ -168,9 +174,9 @@ class AppContext:
 
 </details>
 
-## Bind the use cases
+## Write the functions
 
-Both functions require a user even when a script calls them directly. Declare `unauthorized` on the group so a missing identity returns `401` on either route.
+Both functions ask for a user first, even when they’re called from a script. The route group declares `unauthorized`, so a caller without a user gets a `401` from either endpoint.
 
 <details id="app-features-bookmarks-use_cases-create_bookmark-py">
 <summary>app/features/bookmarks/use_cases/create_bookmark.py</summary>
@@ -232,7 +238,9 @@ routes = route_group(
 
 ## Test without HTTP
 
-Give Alice and Bob the same in-memory repository. If the adapter ignores the owner, the last assertion fails. The original todo test also needs the new `bookmarks` field on `AppContext`.
+You can test the feature now, before there’s a database or a way to sign in. Alice and Bob share one memory repository, so the last check fails if it ignores the owner.
+
+`AppContext` has a new `bookmarks` field, so the starter’s todo test needs a small update too.
 
 <details id="app-infra-memory_bookmark_repository-py">
 <summary>app/infra/memory_bookmark_repository.py</summary>
@@ -331,11 +339,11 @@ async def test_create_todo_persists_through_the_repository_port() -> None:
 uv run pytest app/features
 ```
 
-Both feature tests should pass. The HTTP server still needs a database adapter and a way to identify the caller.
+Both tests should pass. The server can’t use the feature yet, because it still needs a database and a way to tell who is calling.
 
 ## Save bookmarks in SQLite
 
-Store the owner on each row and filter by that owner in SQL. Open both repositories on one connection per request. The [transaction](/database) commits after Tenchi validates the response.
+Each row stores its owner, and the SQL only selects rows that belong to the caller. The todos and bookmarks repositories share one connection for each request, so their changes are part of the same [transaction](/database).
 
 <details id="app-infra-sqlite_bookmark_repository-py">
 <summary>app/infra/sqlite_bookmark_repository.py</summary>
@@ -464,14 +472,14 @@ async def create_context(database_path: str) -> AsyncGenerator[AppContext]:
 
 </details>
 
-## Register the routes
+## Connect the feature to the server
 
-The hook checks every contract unless it explicitly allows public access. Keep the original demo endpoints public with two small edits.
+The last pieces are a hook that identifies the caller and the routes for the new feature. The hook protects every endpoint unless its contract says it’s public, so the starter’s todos need two small edits to stay open.
 
-1. In `app/features/todos/contracts.py`, add `public=True,` to both `contract(...)` calls. The hook and OpenAPI read this flag.
-2. Put `# doctor: public` on the first line of both `create_todo.py` and `list_todos.py` in `app/features/todos/use_cases/`. This tells `doctor` why they skip authorization. The comment has no effect at runtime.
+1. In `app/features/todos/contracts.py`, add `public=True,` to both `contract(...)` calls. The hook reads this flag, and so does the OpenAPI document.
+2. Put `# doctor: public` on the first line of `create_todo.py` and `list_todos.py` in `app/features/todos/use_cases/`. Once some functions check for a user, `tenchi doctor` expects all of them to. The comment tells it that you left these open on purpose, and it does nothing when the app runs.
 
-Use the two fixed tokens below only for this local exercise. For a deployed app, [verify credentials](/authentication) with your identity provider.
+The hook below uses two fixed tokens, so **only use it on your own machine**. A deployed app should [check tokens](/authentication) with your identity provider.
 
 <details id="app-server-hooks-py">
 <summary>app/server/hooks.py</summary>
@@ -568,11 +576,11 @@ app = build_app()
 uv run tenchi routes
 ```
 
-Look for `POST /bookmarks` and `GET /bookmarks`, both with `[UNAUTHORIZED]`. If they’re missing, check that `bookmark_routes` is in `api_routes`.
+You should see `POST /bookmarks` and `GET /bookmarks`, both marked `[UNAUTHORIZED]`. If they’re missing, check that `bookmark_routes` is in `api_routes`.
 
 ## Test across a restart
 
-Use the same temporary database for two app instances. Check a missing token, an attempt to set the owner, a valid write and each user’s list.
+This test goes through HTTP and starts the app twice with the same database, so it proves that bookmarks are really saved. It also tries a request without a token and one that tries to set the owner.
 
 <details id="tests-test_bookmarks-py">
 <summary>tests/test_bookmarks.py</summary>
@@ -617,24 +625,26 @@ uv run pytest tests/test_bookmarks.py tests/test_http.py
 uv run tenchi openapi --diff openapi.json
 ```
 
-The tests should pass, including the original public todos. The diff exits with status `1`. Both bookmark operations are additions, and the new security scheme needs review.
+The tests should pass, including the ones for the public todos. The second command compares your API with its saved description. It finds two new endpoints, which is safe, and a new security scheme, which it can’t judge. That makes it exit with status `1` and ask for a review.
 
 ```text
 0 breaking, 2 additive, 0 metadata, 1 unknown
 ```
 
-Check that the hook exempts public routes and only the bookmark group declares `401`. Once you’ve reviewed those changes, save the snapshot.
+The security scheme is the bearer token you just added, and it only applies to bookmarks, so the change is fine. Save the new description and run every check.
 
 ```shell
 uv run tenchi openapi --write openapi.json
 uv run tenchi check
 ```
 
-All seven checks should pass. In `openapi.json`, the todo operations have `security: []`. Bookmarks inherit the document’s bearer requirement. [Verification against the original starter](/openapi#compare-with-git) still reports `review required`.
+All seven checks should pass. If you open `openapi.json`, the todo endpoints have `security: []`, which means they don’t need a token.
+
+If you [compare with the original starter in Git](/openapi#compare-with-git), Tenchi still reports `review required`, because the security scheme is still new compared with that version.
 
 ## Try both users
 
-Start `uv run tenchi dev`. In another terminal, save a bookmark as Alice and compare the lists.
+Start the server with `uv run tenchi dev`. In another terminal, save a bookmark as Alice, then read both lists.
 
 ```shell
 curl -i http://127.0.0.1:8000/bookmarks \
@@ -646,4 +656,10 @@ curl -H 'Authorization: Bearer alice-token' http://127.0.0.1:8000/bookmarks
 curl -H 'Authorization: Bearer bob-token' http://127.0.0.1:8000/bookmarks
 ```
 
-Alice’s list contains the saved URL and its generated ID. Bob gets `[]`. If either request fails, [check the response](/troubleshooting).
+Alice’s list has the URL she saved. Bob’s is empty. If a request fails, [troubleshooting](/troubleshooting) can help you find out why.
+
+## Next steps
+
+- [Contracts](/contracts#lists-and-pagination) shows how to return a long list one page at a time.
+- [Idempotency](/idempotency) stops a retried request from saving the same bookmark twice.
+- [Production checklist](/production) covers what to do before you deploy.

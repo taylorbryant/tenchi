@@ -1,17 +1,18 @@
 # Application MCP
 
-Let authenticated callers discover and run your [application tools](/tools) over MCP. For repository access from an editor, see [Agent MCP](/mcp).
+This page shows how to make your [application tools](/tools) available to AI apps over MCP, the Model Context Protocol. People can then connect an assistant they already use, and it can call your tools on their behalf. You decide who can connect, which tools they see and which calls need approval.
 
-## Start a server
+It’s a different server from the one that helps a [coding agent](/mcp) work on your project.
+
+## Create the server
+
+Install the extra package.
 
 ```shell
 uv add "tenchi[mcp]"
 ```
 
-Use `create_tool_mcp_server` with a tool group, an authentication function and a runner factory. The example uses your token directory and the user-specific runner from the tools guide.
-
-<details id="app-server-mcp-py">
-<summary>app/server/mcp.py</summary>
+The server needs three things: your tools, a function that works out who’s calling, and one that creates a [runner](/tools#say-whos-calling) for that person. This example expects a `token_directory` in your app that looks up bearer tokens.
 
 ```python
 # app/server/mcp.py
@@ -51,20 +52,21 @@ mcp = create_tool_mcp_server(
 app = mcp.streamable_http_app()
 ```
 
-</details>
+`authenticate` runs for every request, including when an agent only asks which tools exist. If it raises an error, the agent gets a general failure without the reason.
+
+Run it like any other app.
 
 ```shell
 uv run uvicorn app.server.mcp:app
 ```
 
-Keep the example local. For a remote deployment configure allowed hosts and origins for your public address, and terminate TLS at a trusted boundary.
+Agents connect to it at `/mcp`. At first it only accepts connections from your own machine. Before you deploy it, tell it which host names and origins to accept with `transport_security`, and use HTTPS.
 
-## Limit access
+## Choose which tools people see
 
-Authentication applies to discovery and calls. Supply `allow_tool=allow_tool` to filter discovery by caller. Tenchi checks visibility again on invocation. Each use case must also check the caller’s access to its data.
+By default, everyone who signs in sees every tool. To change that, pass a function as `allow_tool`.
 
-<details id="filter-tools-by-principal">
-<summary>Filter tools by principal</summary>
+### Filter tools by principal
 
 ```python
 from typing import Any
@@ -77,12 +79,13 @@ def allow_tool(user: User, declaration: Tool[Any, Any]) -> bool:
     return declaration.name in user.allowed_tools
 ```
 
-</details>
+A hidden tool can’t be called either, even if the agent guesses its name. This decides which tools exist for someone, not which records they can reach, so your use cases still need their own [permission checks](/authentication#check-permissions).
 
-For destructive calls, pass `approve=approve`. Bind the decision to the user, tool and validated input. A missing callback returns `approval_required`. Refusal returns `approval_denied`.
+## Ask before a destructive call
 
-<details id="consume-an-approval-for-this-call">
-<summary>Consume an approval for this call</summary>
+If a tool can delete or overwrite something, an agent can’t call it until your app agrees. Pass a function as `approve` that says yes or no to each call.
+
+### Consume an approval for this call
 
 ```python
 from typing import Any
@@ -103,14 +106,17 @@ async def approve(
     )
 ```
 
-</details>
+`approvals` is something your app provides, such as a table of actions the user has confirmed. Each approval should cover one user, one tool and one exact input, and work only once. Otherwise, an approval to delete one project could be used to delete another.
 
-## Read the result
+Without an `approve` function, these calls return `approval_required`. If your function says no, they return `approval_denied`.
 
-Check `schema_version` and `ok`. A failed call sets `isError` and returns a structured error. Invalid arguments have kind `invalid_input`.
+## Read the results
 
-<details id="declared-error-result">
-<summary>Declared error result</summary>
+Every result has `ok`, which says whether it worked, and `schema_version`, which changes if the format does. A failed call also sets MCP’s own `isError` flag, so an agent that doesn’t know about Tenchi can still tell.
+
+### Declared error result
+
+This is what an agent gets for an error that the tool declares.
 
 ```json
 {
@@ -124,4 +130,4 @@ Check `schema_version` and `ok`. A failed call sets `isError` and returns a stru
 }
 ```
 
-</details>
+If the input doesn’t fit, `kind` is `invalid_input`.

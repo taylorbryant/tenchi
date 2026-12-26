@@ -1,10 +1,12 @@
 # Add an endpoint
 
-Add `PATCH /todos/{todo_id}/complete` to the [starter](/getting-started). A successful request should mark the todo complete and keep it that way after a restart.
+In this tutorial you’ll add `PATCH /todos/{todo_id}/complete` to the [starter](/getting-started), so people can mark a todo complete. You’ll write the contract, the database code, the function and the tests, then check that the change doesn’t break anyone who already uses the API.
 
-## Save a baseline
+You’ll need the starter app from the quickstart. It doesn’t matter whether you made the change to titles.
 
-Commit the working app and `openapi.json` first. If the project has no Git history, start one.
+## Save a starting point
+
+At the end you’ll compare your finished work with the version you started from, so commit that first. If the project isn’t in Git yet, set it up now.
 
 ```shell
 git init
@@ -12,23 +14,23 @@ git add .
 git commit -m "Baseline todo application"
 ```
 
-Keep this terminal open for the final comparison.
+Remember the commit, and look at what the todos feature contains. Keep this terminal open, because you’ll need `BASE_REF` at the end.
 
 ```shell
 BASE_REF=$(git rev-parse HEAD)
 uv run tenchi map --feature todos
 ```
 
-## Define the endpoint
+## Describe the endpoint
 
-Add the path parameter to `app/features/todos/schemas.py`.
+The caller puts the todo’s ID in the URL. Add a model for it to `app/features/todos/schemas.py`.
 
 ```python
 class CompleteTodoParams(BaseModel):
     todo_id: str
 ```
 
-In `app/features/todos/contracts.py`, replace the schemas import and add the shared error import.
+Next, open `app/features/todos/contracts.py`. Replace the line that imports the schemas with these imports. The starter already defines the `todo_not_found` error.
 
 ```python
 from app.shared.errors import todo_not_found
@@ -36,7 +38,7 @@ from app.shared.errors import todo_not_found
 from .schemas import CompleteTodoParams, CreateTodo, Todo
 ```
 
-Append the contract.
+Then add the contract to the end of the file. It says that a successful call returns the updated todo, and that callers should expect an error if the ID doesn’t exist.
 
 ```python
 complete_todo_contract = contract(
@@ -50,7 +52,7 @@ complete_todo_contract = contract(
 )
 ```
 
-Preview the files and signature. This command writes nothing.
+Tenchi can now work out what the function should look like. This command shows you the signature and the files it would create, without writing anything.
 
 ```shell
 uv run tenchi make use-case todos complete_todo \
@@ -58,18 +60,19 @@ uv run tenchi make use-case todos complete_todo \
   --dry-run --json
 ```
 
+You could run it without `--dry-run` to create those files. In this tutorial you’ll write them yourself.
+
 ## Update storage
 
-Add this method to `TodoRepository` in `app/features/todos/ports.py`.
+The function needs a way to mark a todo complete, so add that to the port. In `app/features/todos/ports.py`, add this method to `TodoRepository`.
 
 ```python
 async def complete(self, todo_id: str) -> Todo | None: ...
 ```
 
-Add the matching methods inside the two repository classes. Both return `None` when the ID is missing.
+The starter has two classes that implement this port, and both need the new method. Each one returns `None` when there’s no todo with that ID. It isn’t up to the repository to decide what an error looks like to the caller.
 
-<details id="memorytodorepository-in-app-infra-memory_todo_repository-py">
-<summary>MemoryTodoRepository in app/infra/memory_todo_repository.py</summary>
+Add this to `MemoryTodoRepository` in `app/infra/memory_todo_repository.py`.
 
 ```python
 async def complete(self, todo_id: str) -> Todo | None:
@@ -82,10 +85,7 @@ async def complete(self, todo_id: str) -> Todo | None:
     return completed
 ```
 
-</details>
-
-<details id="sqlitetodorepository-in-app-infra-sqlite_todo_repository-py">
-<summary>SqliteTodoRepository in app/infra/sqlite_todo_repository.py</summary>
+Add this to `SqliteTodoRepository` in `app/infra/sqlite_todo_repository.py`.
 
 ```python
 async def complete(self, todo_id: str) -> Todo | None:
@@ -101,11 +101,9 @@ async def complete(self, todo_id: str) -> Todo | None:
     return _row_to_todo(row) if row is not None else None
 ```
 
-</details>
-
 ## Write the use case
 
-Create `app/features/todos/use_cases/complete_todo.py`. Translate a missing record to the error the contract declares.
+Create `app/features/todos/use_cases/complete_todo.py`. The function asks the repository to complete the todo and turns a missing one into the error that the contract declares.
 
 ```python
 from tenchi.errors import AppError
@@ -126,9 +124,9 @@ async def complete_todo(
     return todo
 ```
 
-## Register the route
+## Connect the route
 
-In `app/features/todos/routes.py`, extend the contract imports and add the use case import. Keep the existing imports for creating and listing todos.
+The contract and the function exist, but nothing links them yet. In `app/features/todos/routes.py`, replace the contract import with this one, and add the import for the new function. Keep the imports for creating and listing todos.
 
 ```python
 from .contracts import (
@@ -140,7 +138,7 @@ from .contracts import (
 from .use_cases.complete_todo import complete_todo
 ```
 
-Replace the route group with this one.
+Then replace the route group.
 
 ```python
 routes = route_group(
@@ -156,10 +154,7 @@ routes = route_group(
 
 ## Test the change
 
-Create the direct test. Then update the imports in `tests/test_http.py` and append the HTTP test. It opens the app twice against the same SQLite file.
-
-<details id="app-features-todos-tests-test_complete_todo-py">
-<summary>app/features/todos/tests/test_complete_todo.py</summary>
+You’ll write two tests. The first calls the function directly with the memory repository. Create `app/features/todos/tests/test_complete_todo.py`.
 
 ```python
 from app.features.todos.schemas import CompleteTodoParams, CreateTodo
@@ -182,10 +177,7 @@ async def test_complete_todo() -> None:
     assert completed.completed is True
 ```
 
-</details>
-
-<details id="imports-in-tests-test_http-py">
-<summary>Imports in tests/test_http.py</summary>
+The second goes through HTTP and checks that the change is really saved. In `tests/test_http.py`, replace the imports from `app.features.todos` with these.
 
 ```python
 from app.features.todos.contracts import (
@@ -195,10 +187,7 @@ from app.features.todos.contracts import (
 from app.features.todos.schemas import CompleteTodoParams, CreateTodo
 ```
 
-</details>
-
-<details id="persistence-test-in-tests-test_http-py">
-<summary>Persistence test in tests/test_http.py</summary>
+Then add the test to the end of the file. It completes a todo, closes the app and opens it again with the same database, so it would fail if the change had never been committed.
 
 ```python
 async def test_complete_todo_persists(tmp_path: Path) -> None:
@@ -221,9 +210,9 @@ async def test_complete_todo_persists(tmp_path: Path) -> None:
     assert listed.json() == [completed.model_dump()]
 ```
 
-</details>
+## Check the API change
 
-## Check compatibility
+Tidy up the formatting, then compare your API with the saved description of it.
 
 ```shell
 uv run ruff check --fix .
@@ -231,7 +220,7 @@ uv run ruff format .
 uv run tenchi openapi --diff openapi.json
 ```
 
-Expect one added operation. Review the diff before saving the new snapshot.
+You should see one added operation and nothing breaking. Now that you’ve reviewed the change, save the new description and check everything.
 
 ```shell
 uv run tenchi openapi --write openapi.json
@@ -239,4 +228,8 @@ uv run tenchi check
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-Anyone who knows a todo ID can complete it. Next, [restrict access to the owner](/secure-todos).
+`check` confirms that the project passes its own tests and rules. `verify` runs the same checks and also compares your API with the commit you saved at the start, which is how it knows that existing callers are safe. [Checking and verifying changes](/verification) explains the difference.
+
+## Next steps
+
+Right now, anyone who knows a todo’s ID can complete it. [Secure the todos API](/secure-todos) adds users and makes sure people can only change their own.

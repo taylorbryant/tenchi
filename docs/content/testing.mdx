@@ -1,10 +1,10 @@
 # Testing
 
-Test a rule directly. Use HTTP when the status, serialization or transaction matters.
+You can test a Tenchi app at two levels. Calling a use case directly is fast and works well for your own rules. Going through HTTP takes a little longer, but it also covers validation, status codes, permissions and the database. Both run in your test process, so you don’t have to start a server.
 
-## Call the function
+## Test a use case
 
-In the starter’s feature tests, use the memory repository.
+Give the function a context with a memory repository and check what it does. This is the test to reach for first, because it runs in milliseconds and points straight at the code that broke.
 
 ```python
 async def test_create_todo() -> None:
@@ -17,9 +17,9 @@ async def test_create_todo() -> None:
     assert await repository.list() == [todo]
 ```
 
-## Check a typed response
+## Test through HTTP with a typed client
 
-Use `open_client` inside an async test. Pass an application built with a temporary database. The context manager starts and stops its lifespan.
+`open_client` runs your app inside the test and gives you a [typed client](/client) for it. It also starts and stops the app’s lifespan, so the database is set up the way it would be in production. Build the app with a temporary database to keep tests from affecting each other.
 
 ```python
 from tenchi.testing import open_client
@@ -37,7 +37,7 @@ assert created.headers.location.endswith(created.body.id)
 
 ## Check invalid input
 
-Use `open_http` to send a request that a typed client would reject locally.
+The typed client refuses to send input that doesn’t match the contract. To see how the server handles bad input, send a raw request with `open_http`.
 
 ```python
 from tenchi.testing import open_http
@@ -55,9 +55,17 @@ assert response.json()["code"] == "VALIDATION_ERROR"
 assert response.json()["request_id"] == response.headers["x-request-id"]
 ```
 
-Two [error responses](/errors#trace-a-failure) can have different `request_id` values. To check that missing and inaccessible records look alike, compare status, code and message. Check that `details` reveals nothing about the owner.
+This is also the one to use for headers, error bodies and anything else about the response itself.
+
+When you compare two errors, leave out `request_id`, because every request has its own. To check that a missing record and a private one look the same from outside, compare the status, the code and the message. Also check that `details` doesn’t give away who owns the record.
+
+## Check that data was saved
+
+A test that writes and reads through the same connection can pass even if nothing was committed. To be sure, close the app and open it again with the same database file before you read the record. [Add an endpoint](/build-a-feature#test-the-change) has an example.
 
 ## Run the tests
+
+You can run one feature’s tests, the ones that go through HTTP, or everything.
 
 ```shell
 uv run pytest app/features/todos/tests
@@ -65,8 +73,10 @@ uv run pytest tests
 uv run tenchi check
 ```
 
-The last command also checks formatting, types, architecture and snapshots. For persistence, [reopen the database](/build-a-feature#test-the-change) before asserting the saved result.
+The last command runs your tests along with formatting, types and the other [project checks](/verification).
 
-## Verify store adapters
+## Test your own store adapters
 
-Use `verify_idempotency_store` or `verify_rate_limit_store` from `tenchi.testing` with a fresh store and a controllable clock. Test the actual production adapter as well as any in-memory substitute.
+If you write a store for [idempotency keys](/idempotency) or [rate limits](/rate-limits), it has to behave correctly when two requests arrive together or a record expires. Tenchi has a set of tests for this. Pass a fresh store and a clock you control to `verify_idempotency_store` or `verify_rate_limit_store`, both from `tenchi.testing`.
+
+Run them against the adapter you’ll use in production, not only the one in memory. They don’t cover rollback or your migrations, so test those as well.

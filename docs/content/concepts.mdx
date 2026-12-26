@@ -1,6 +1,6 @@
 # Core concepts
 
-Follow `POST /todos` from an HTTP request to a saved record in the [starter app](/getting-started).
+This page follows one request, `POST /todos`, through the [starter app](/getting-started) and explains the parts it passes on the way. Every Tenchi app is built from the same few parts, so once you know them you can find your way around any feature.
 
 ```text
 Contract  POST /todos
@@ -14,31 +14,60 @@ Port      TodoRepository
 Adapter   SQLite
 ```
 
-## Describe the request
+## Contracts
 
-In `app/features/todos/`, `schemas.py` defines `CreateTodo` and `Todo`. The **contract** in `contracts.py` uses those types to describe the body a caller sends and the result it gets back.
+A **contract** describes one endpoint. It lists the method, the path, what callers can send, what they get back and which errors to expect. It contains no logic.
 
-## Run the function
+For `POST /todos`, the contract is in `app/features/todos/contracts.py`. It says that callers send a `CreateTodo` and get back a `Todo`. Both are Pydantic models, and they live next to it in `schemas.py`.
 
-A **route** in `routes.py` pairs the contract with a **use case**. Tenchi checks the signature when you bind it and validates the request before calling it.
+Tenchi uses the contract to validate requests and responses, to generate your OpenAPI document and to power the [Python client](/client). [Contracts](/contracts) covers everything one can describe.
+
+## Use cases
+
+A **use case** is the function that does the work. It’s a plain async function that takes the validated input and returns a result.
 
 ```python
 async def create_todo(request: CreateTodo, context: AppContext) -> Todo:
     return await context.todos.create(title=request.title)
 ```
 
-## Save the result
+It never sees an HTTP request, so you can call it directly from a test, a script or a background worker.
 
-The **context** supplies `todos`. Its type, `TodoRepository`, is a **port** that describes what the function can ask storage to do.
+## Routes
 
-An **adapter** implements the port. The server supplies SQLite. Tests supply an in-memory repository. The function stays the same.
+A **route** connects a contract to a use case. In the starter that happens in `app/features/todos/routes.py`.
 
-Tenchi validates the ordinary JSON response before the starter commits the transaction. A failed response check rolls back the write.
+Tenchi checks the function’s signature when the route is created. If a parameter is missing or has the wrong type, the app won’t start, so you find out right away.
 
-## Find the files
+## Ports and adapters
+
+The use case above calls `context.todos.create(...)` without knowing which database is behind it. `todos` has the type `TodoRepository`, which is a **port**: an interface that lists what the feature needs from storage.
+
+An **adapter** is a class that implements the port. The starter has two, one for SQLite and one that keeps todos in memory for tests. The use case works with either one, so you can change databases without touching it. [Use cases and ports](/application) shows how to write both.
+
+## Context
+
+The **context** is how a use case gets its dependencies. It’s a small dataclass, defined in `app/server/context.py`, that holds your ports and, once you add [authentication](/authentication), the signed-in user.
+
+The server creates a new context for each request. In the starter, that also opens a database transaction.
+
+## What happens during a request
+
+1. Tenchi matches the URL to a route and creates the context, which opens the transaction.
+2. Any [hooks](/authentication) run. This is where you’d check who is calling.
+3. The request is validated against the contract. If it’s invalid, the caller gets a `422` and your function never runs.
+4. The use case runs.
+5. The result is validated against the contract.
+6. The transaction commits, and the response is sent.
+
+The response is checked before the commit on purpose. If your function returns something the contract doesn’t allow, the caller gets an error and the write is rolled back, so the two never disagree.
+
+## Find these parts in your app
+
+The `map` command lists the parts of a feature and shows how they connect, with a file and line number for each one.
 
 ```shell
 uv run tenchi map --feature todos
 ```
 
-Use the paths in the map to find the [contract](/contracts), [repository](/application) and [tests](/testing). Then [build a feature](/new-feature) with its own port and adapters.
+[Project structure](/architecture) explains where each kind of file goes. To put the parts together yourself, [add an endpoint](/build-a-feature) to the starter or [build a new feature](/new-feature).

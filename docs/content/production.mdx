@@ -1,25 +1,39 @@
 # Production checklist
 
-Use this checklist before sending traffic to a new release. Run local checks first, then check the environment that will serve requests.
+The starter runs well on your own machine, but a real deployment has more to get right. This page lists what to check at each stage of a release, with links to the pages that explain how.
 
-## Before merging
+## Before you launch
 
-- Test [authentication](/authentication) with two users and a missing credential.
-- Exercise a failed [transaction](/database) and a repeated [write](/idempotency).
-- Review changes to the API and any queued messages against the deployed version.
+The starter leaves these to you, so decide on them before anyone depends on your app.
+
+- **Sign-in.** The starter is open to everyone. Add [authentication](/authentication) and check permissions in every use case.
+- **Database.** The starter uses a local SQLite file. If you run more than one server, you’ll need a database they can share. [Database transactions](/database) covers what to keep in mind.
+- **Settings.** Read them from the environment and [check them at startup](/configuration).
+- **Retried requests.** Add [idempotency](/idempotency) to anything that shouldn’t happen twice, such as a payment.
+- **Limits.** Set [rate limits](/rate-limits) for signed-in users, and let your proxy handle anonymous traffic.
+- **Monitoring.** Set up [logs and metrics](/observability) before you need them.
+
+## Before you merge a change
+
+- Test permissions with two users and with no user at all.
+- Test what happens when a write fails halfway, and when the same request arrives twice.
+- Look at every change to your API and to queued messages.
+
+Then compare your work with the version people are using.
 
 ```shell
 uv run tenchi verify --base-ref origin/main
 ```
 
-Choose a commit from before the change. A passing receipt covers the configured checks. Review the behavior and assertions separately.
+This runs all your checks and tells you if existing callers would break. It can’t tell you whether the change does the right thing, so review that yourself. [Checking and verifying changes](/verification) explains the result.
 
-## Before deployment
+## Before you deploy
 
-- Validate [settings](/configuration) and apply compatible migrations.
-- Deploy [workers](/jobs) that can read both old and new messages.
-- Run [preflight](/preflight) with read-only credentials if configured.
+1. Check the settings for the environment you’re deploying to.
+2. Run any [migrations](/database#migrations) that the current version can live with too.
+3. Start [workers](/jobs#change-a-job-safely) that can read both old and new messages.
+4. If you have [preflight checks](/preflight), run them with credentials that can only read.
 
-## After deployment
+## After you deploy
 
-Check [readiness](/deployment), make a representative request and watch [errors and latency](/observability). Keep the previous release usable until the rollout is complete.
+Wait for the [readiness check](/deployment#separate-liveness-from-readiness) to pass before you send traffic to the new version. Try one real request, then watch errors and response times for a while. Keep the previous version ready until you’re sure you won’t need it.

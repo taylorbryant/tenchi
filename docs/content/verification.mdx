@@ -1,0 +1,101 @@
+# Checking and verifying changes
+
+Tenchi has two commands that tell you whether a change is ready. `tenchi check` runs everything you’d normally run by hand, such as formatting, types and tests. `tenchi verify` does the same and then compares your work with an older commit, to find changes that would break people who already use your API.
+
+Run `check` as often as you like while you work. Run `verify` once when you think you’re finished, and in CI.
+
+## Run every check
+
+Run this from your project’s root folder.
+
+```shell
+uv run tenchi check
+```
+
+These are the steps in a new project.
+
+| Step | What it checks |
+| --- | --- |
+| `policy` | `tenchi.toml` is valid and covers everything your app uses |
+| `ruff format` and `ruff` | Formatting and common mistakes |
+| `pyright` | Types |
+| `pytest` | Your tests |
+| `doctor` | [Project structure](/architecture) and what each file imports |
+| `openapi` | The saved API description matches your code |
+
+If you add [jobs](/jobs), [tools](/tools) or [evaluations](/evaluations), each one gets a step for its own saved description. Every step runs even when an earlier one fails, so you can see everything there is to fix. [Troubleshooting](/troubleshooting) covers the common failures.
+
+## Snapshots
+
+A snapshot is a file in your project that describes something other people or systems rely on. `openapi.json` describes your API, for example. Because it’s in Git, a change to your API shows up in the diff where a reviewer can see it.
+
+When you change a contract, the snapshot is out of date and `check` fails until you update it. Compare the two first, and save the new version once you’re happy with the differences.
+
+```shell
+uv run tenchi openapi --diff openapi.json
+uv run tenchi openapi --write openapi.json
+```
+
+[OpenAPI](/openapi) explains what the comparison tells you. Jobs, tools and evaluations work the same way, with [commands of their own](/cli#compare-snapshots).
+
+## Verify a finished change
+
+Commit your work or keep it uncommitted, either is fine. Then give `verify` a commit or branch from before you started.
+
+```shell
+uv run tenchi verify --base-ref origin/main
+```
+
+It runs every check, makes sure Tenchi can follow how the parts of your app connect, and compares each snapshot with the one in the older commit. That last part is what `check` can’t do. If you break your API and save a new snapshot, `check` passes because the two match. `verify` fails because the older version was different.
+
+The starter’s CI does this for you. It compares a pull request with the commit it will be merged into, and a push to `main` with the commit before it.
+
+The older commit is called the **baseline**. Choose the one people are using today, such as the main branch or your last release.
+
+## Read the result
+
+The result is called a **receipt**. It records the baseline, a fingerprint of the files that were checked and how each part went. Add `--json` to get it in a form that a script or an agent can read.
+
+| Status | What it means |
+| --- | --- |
+| `passed` | The check ran and found nothing wrong |
+| `failed` | Something needs fixing |
+| `skipped` | It’s set to `false` in `tenchi.toml` |
+| `not_configured` | Your app doesn’t use this feature |
+| `not_verifiable` | Tenchi couldn’t collect the evidence it needed |
+
+If a breaking change is on purpose, `verify` still fails. That’s a signal to plan how existing callers will move over, not something to work around.
+
+The fingerprint covers files that Git tracks and new files that aren’t ignored. If a test changes one of them while `verify` is running, the result no longer describes a single version of your code, so it fails. When a test leaves files behind, add them to the project’s `.gitignore`.
+
+## Choose what’s required
+
+`tenchi.toml` lists the checks your project requires. A new project starts with the first three. Add the others when you start using them.
+
+Set one to `false` if you want `verify` to skip it. That doesn’t change what `tenchi check` does, so a snapshot that doesn’t match your code still fails there.
+
+### Example policy with all stages
+
+```toml
+schema_version = 1
+
+[verify]
+check = true
+architecture = true
+openapi = true
+jobs = true
+tools = true
+evaluations = true
+```
+
+If you add a feature and forget its line here, the `policy` step fails and tells you what to add.
+
+`verify` also compares this file with the older commit. If a change turns off a check that used to be required, the check still runs and the result is a failure. This way, nobody can get a change through by switching off the check that would have caught it.
+
+`check`, `architecture` and `openapi` are required even if the file doesn’t exist.
+
+## What these checks can’t tell you
+
+A passing result means the checks you configured ran and found no problems. It doesn’t mean the change does what it was supposed to do, or that the tests check the right things. Read the code and the assertions yourself.
+
+The tests also run inside your own project, so someone who can edit the code can edit the tests too. If you don’t trust whoever wrote the change, run your own tests from outside the project.

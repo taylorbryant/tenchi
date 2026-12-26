@@ -1,10 +1,10 @@
 # Errors
 
-Give each expected failure a stable code, status and message. Clients can branch on the code even if the wording changes.
+When something goes wrong that a caller can do something about, give it an error with a stable code. A missing todo is a good example. The caller can check for `TODO_NOT_FOUND` and react, even if you reword the message later.
 
-## Declare the error
+## Define an error
 
-In `app/shared/errors.py`, define the error once.
+Errors live in `app/shared/errors.py`, so any feature can use them. Each one has a code, an HTTP status and a message.
 
 ```python
 from tenchi.errors import ErrorDef
@@ -14,11 +14,11 @@ todo_not_found = ErrorDef(
 )
 ```
 
-Import it in the contract and set `errors=(todo_not_found,)`. For a shared failure, use `route_group(errors=...)` and pass the same definitions to `Client(errors=...)`.
+Next, tell callers to expect it by adding `errors=(todo_not_found,)` to the [contract](/contracts). If every route in a group can fail this way, put it on the group instead with `route_group(errors=...)`. Python callers then need the same definitions, passed to [`Client(errors=...)`](/client#handle-a-failure).
 
-## Raise it in the use case
+## Raise it
 
-For the [path and header example](/contracts#path-and-header-example), accept both inputs. Import `AppError` from `tenchi.errors` and add `get` to the repository port and adapters.
+Raise `AppError` with the definition when the problem happens. This use case goes with the [path and header example](/contracts#path-and-header-example) on the Contracts page. It also needs a `get` method on the repository, and `AppError` comes from `tenchi.errors`.
 
 ```python
 async def get_todo(
@@ -32,7 +32,7 @@ async def get_todo(
     return todo
 ```
 
-The caller receives `404` with a body like this. Include only details the caller may see.
+The caller gets a `404` with this body.
 
 ```json
 {
@@ -43,10 +43,32 @@ The caller receives `404` with a body like this. Include only details the caller
 }
 ```
 
+Everything in the message and `details` is public, so only include what the caller is allowed to know. Keep exception text, SQL and internal IDs in your logs.
+
+## Undeclared errors
+
+If a use case raises an error that isn’t on the contract, the caller gets a plain `500` instead. This keeps your documentation honest. Callers never receive an error you didn’t tell them about, and you find out about the missing declaration.
+
+The same rule covers errors raised by a [hook](/authentication), so an authentication error has to be declared on every route the hook protects.
+
+To see which kind of error you’re looking at, check the `x-tenchi-error-source` header. It says `app` for an error you declared and `framework` for one that came from Tenchi.
+
+## Errors from Tenchi
+
+Some failures are handled for you, with the same body shape. You don’t need to declare them.
+
+| Status | Code | When it happens |
+| --- | --- | --- |
+| `404` | `NOT_FOUND` | No route matches the URL |
+| `405` | `METHOD_NOT_ALLOWED` | The URL exists, but not for this method |
+| `413` | `REQUEST_TOO_LARGE` | The body is over the size limit |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | The `Content-Type` is missing or wrong |
+| `422` | `VALIDATION_ERROR` | The input doesn’t match the contract |
+| `500` | `INTERNAL_SERVER_ERROR` | An unexpected or undeclared error |
+| `504` | `REQUEST_TIMEOUT` | The contract’s timeout ran out |
+
 ## Trace a failure
 
-Tenchi accepts a valid `x-request-id` or generates one. The error body’s `request_id` matches the response header. Use it to find the request in logs. When [testing two failures](/testing#check-invalid-input), compare their status and error code. Each request can have a different ID.
+Every response has an `x-request-id` header, and error bodies include the same value as `request_id`. Search your logs for it to find the request someone is asking about.
 
-## The honesty rule
-
-Check `x-tenchi-error-source`. A declared application error has source `app`. An undeclared `AppError` becomes a generic `500` with source `framework`. Check errors raised by [hooks](/authentication) as well as the use case.
+If the caller sends a valid `x-request-id`, Tenchi uses it. Otherwise it creates one. That means the value can come from outside, so have your proxy replace it if you need to rely on it.

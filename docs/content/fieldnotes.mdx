@@ -1,10 +1,12 @@
 # Fieldnotes example
 
-Run [Fieldnotes](https://github.com/taylorbryant/tenchi/tree/main/examples/fieldnotes) locally to save a document and get an answer with citations. No provider credentials are required.
+[Fieldnotes](https://github.com/taylorbryant/tenchi/tree/main/examples/fieldnotes) is an example app that saves documents and answers questions about them, with citations. It shows how background jobs, tools, MCP and evaluations fit together in one project.
 
-## Start the API and worker
+You can run it without an account at a model provider. Its built-in answer generator returns the passage that matches best, word for word, and you can replace it with a real model.
 
-From the Tenchi repository, run the API.
+## Start the app
+
+You’ll need a copy of the [Tenchi repository](https://github.com/taylorbryant/tenchi). From its root folder, start the API.
 
 ```shell
 cd examples/fieldnotes
@@ -13,16 +15,16 @@ uv run tenchi check
 uv run tenchi dev
 ```
 
-In another terminal, start the indexing worker from the repository root.
+Documents are prepared for search in the background, so there’s also a worker. Start it in another terminal, again from the root folder.
 
 ```shell
 cd examples/fieldnotes
 uv run python -m app.server.worker
 ```
 
-## Save a source
+## Save a document
 
-Use the local demo token. Replace the demo identities before exposing this service to other people.
+The app has two demo users, Alice and Bob, with fixed tokens. Replace them before you let anyone else use it.
 
 ```shell
 curl http://127.0.0.1:8000/sources \
@@ -35,9 +37,11 @@ curl http://127.0.0.1:8000/sources \
   }'
 ```
 
-A `202` response means the source and indexing job were saved. Wait for the worker to index the text.
+You get a `202`, which means that the document was saved along with a [job](/jobs) to index it. The worker picks that up a moment later.
 
 ## Ask a question
+
+Ask about the document you saved. If you don’t get an answer, give the worker a moment and try again.
 
 ```shell
 curl http://127.0.0.1:8000/answers \
@@ -46,10 +50,12 @@ curl http://127.0.0.1:8000/answers \
   -d '{"question":"What protects destructive tools?"}'
 ```
 
-Check that the citation points to the source you saved. Try the request as `bob-token`. Bob should have no access to Alice’s text.
+The answer comes with a citation that points to the document you saved. Now send the same request with `bob-token`. Bob can’t see Alice’s documents, so he doesn’t get anything from hers.
 
 <details id="inspect-matching-passages">
-<summary>Inspect matching passages</summary>
+<summary>Look at the passages behind an answer</summary>
+
+This searches for matching passages without writing an answer, which helps when an answer isn’t what you expected.
 
 ```shell
 curl http://127.0.0.1:8000/search \
@@ -62,9 +68,15 @@ curl http://127.0.0.1:8000/search \
 
 ## Check the answers
 
-From `examples/fieldnotes`, run the local retrieval and citation [evaluations](/evaluations).
+The project has [evaluations](/evaluations) that check whether the right passages are found and cited. Run them from `examples/fieldnotes`.
 
 ```shell
 uv run tenchi eval list
 uv run tenchi eval run
 ```
+
+## Look at the code
+
+- `app/features/knowledge` has the feature itself, including its jobs, tools and evaluations.
+- `app/infra/deterministic_answer_generator.py` is the part to replace if you want to use a model.
+- `app/server/mcp.py` makes the tools available over [MCP](/tool-mcp).

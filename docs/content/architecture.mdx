@@ -1,8 +1,37 @@
 # Project structure
 
-Keep each feature’s HTTP definitions, behavior and tests together. Wire shared resources in one place.
+A Tenchi project keeps everything for one feature in one folder, including its contracts, functions and tests. Database code and server setup live in shared folders beside it. Because every project uses the same layout, you and your tools always know where to look.
 
-## Where does this change go?
+## The layout
+
+Here’s where things go, using the starter’s todos feature as an example.
+
+```text
+app/
+  features/
+    todos/
+      schemas.py      # Pydantic models
+      contracts.py    # endpoints
+      ports.py        # what the feature needs from storage and other services
+      policy.py       # permission rules (optional)
+      routes.py       # connects contracts to use cases
+      use_cases/      # one async function per file
+      tests/
+  infra/              # database repositories and other adapters
+  server/
+    context.py        # the dependencies each use case can reach
+    routes.py         # combines the routes from every feature
+    runtime.py        # opens the database for the server and scripts
+    asgi.py           # builds the app
+  shared/             # errors, users and anything several features need
+tests/                # tests that go through HTTP
+```
+
+A new feature doesn’t need every file. Jobs, tasks, tools and evaluations each add a file of their own when you use them.
+
+## Where to make a change
+
+If you know what you want to change, this table tells you which file to open.
 
 | Change | File under `app/` |
 | --- | --- |
@@ -19,20 +48,33 @@ Keep each feature’s HTTP definitions, behavior and tests together. Wire shared
 | Build the app | `server/asgi.py` |
 | Share an error | `shared/errors.py` |
 
-## Check dependencies
+## What can import what
+
+The folders also have rules about imports, which keep your application code separate from the database and the web server.
+
+- **Schemas and ports** don’t import database code or anything from the server.
+- **Use cases** can import schemas, ports, policies, the context and shared code. They can’t import an adapter directly.
+- **Routes** import contracts and use cases, but not database code.
+- **Adapters** in `infra/` implement ports. They don’t import use cases, routes or contracts.
+- **Shared code** doesn’t import from a feature. That includes the `__init__.py` files in `app` and `app/features`, because Python runs them whenever you import anything below them.
+- **Server code** connects everything, so it can import anything.
+
+The `doctor` command checks these rules and tells you which line breaks one. It also runs as part of `tenchi check`.
 
 ```shell
 uv run tenchi doctor
 ```
 
-If a use case imports a database adapter, move the operation it needs into a [port](/application). Pass the adapter through `AppContext`. Keep shared modules independent of features, including the initializers for `app` and `app.features`.
+The most common problem is a use case that imports a database adapter. To fix it, add the operation you need to the feature’s [port](/application) and use it through the context.
 
 ## Start another feature
+
+A generator can create the files for a new feature. Preview them first.
 
 ```shell
 uv run tenchi make feature notes --dry-run
 ```
 
-Check the file list, then run `uv run tenchi make feature notes` and follow the wiring steps. [Build private bookmarks](/new-feature) for a complete example.
+If the list looks right, run `uv run tenchi make feature notes`. The generator creates files but never edits existing ones, so it finishes by listing what’s left for you to connect. [Build a new feature](/new-feature) goes through a complete example.
 
-For optional feature files, pass `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. [Server setup](/cli) is separate.
+To include the files for optional parts, add `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. They only affect the feature folder, and [server setup](/cli#generate-files) is a separate command.

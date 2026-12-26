@@ -1,10 +1,12 @@
 # Contracts
 
-Describe one HTTP operation in `contracts.py`. Tenchi uses that declaration to validate requests, generate OpenAPI and type client calls.
+A contract describes one endpoint: its method and URL, what callers can send, what they get back and which errors to expect. You write it once in a feature’s `contracts.py`. Tenchi uses it to validate requests and responses, generate OpenAPI docs and type calls made with the [Python client](/client).
+
+A contract doesn’t contain any logic. The function that does the work is a [use case](/application), and a [route](/server) connects the two.
 
 ## Define the data
 
-The starter requires at least one character. Keep the [quickstart’s whitespace rule](/getting-started#trim-the-title) if you’ve added it.
+Start with models for what goes in and what comes out. These live in `schemas.py`, so the contract, the use case and the tests can share them.
 
 ```python
 # app/features/todos/schemas.py
@@ -21,7 +23,13 @@ class Todo(BaseModel):
     completed: bool
 ```
 
-## Declare the operation
+A title needs at least one character here. If you added [whitespace trimming](/getting-started#trim-the-title) in the quickstart, keep that version.
+
+Most of the time these are Pydantic models, but a contract accepts any type Pydantic can validate, such as a dataclass or `list[Todo]`.
+
+## Declare an endpoint
+
+This contract creates a todo. A successful call returns the todo with the status `201` and a `Location` header.
 
 ```python
 from pydantic import BaseModel, Field
@@ -44,23 +52,24 @@ create_todo_contract = contract(
 )
 ```
 
-The server returns a todo and a `Location` header. Bind the contract to a [use case](/application) and [provide the header](/server). Add `errors=` for each [expected failure](/errors).
+If the endpoint can fail in ways a caller should handle, list those failures in `errors`. [Errors](/errors) shows how to define them.
 
-## Choose the input
+## Inputs
 
-| Argument | Source |
+There are four places a caller can put data. Each one has its own argument on the contract, and your use case receives it as a parameter with the same name.
+
+| Argument | Where the data comes from |
 | --- | --- |
 | `params` | Named segments in the URL path |
-| `query` | Query string |
-| `headers` | Declared request headers |
-| `request` | Request body |
+| `query` | The query string |
+| `headers` | Request headers |
+| `request` | The request body |
 
-Use `Field(alias="X-API-Version")` to give a Python field its wire name. Path fields must match the placeholders in the URL.
+Path fields need to match the placeholders in the URL, so `/todos/{todo_id}` needs a `todo_id` field. If the name that callers use isn’t a valid Python name, set it with an alias, as in `Field(alias="X-API-Version")`.
 
-<details id="path-and-header-example">
-<summary>Path and header example</summary>
+### Path and header example
 
-Add the models and contract to the existing files. Merge the imports with the ones already there.
+This endpoint reads one todo. It takes the ID from the URL and an API version from a header. Add the model definitions to your existing schemas, and merge the imports with the ones already there.
 
 ```python
 # app/features/todos/schemas.py
@@ -94,14 +103,21 @@ get_todo_contract = contract(
 )
 ```
 
-</details>
+### What inputs can contain
 
-## Paginate a list
+URLs and headers can only carry text, so Tenchi limits what you can declare for them. It checks these rules as your app starts.
 
-Extend `PageQuery` with filters and return `Page[Todo]`. Apply the same filters when counting and fetching records.
+- Path fields hold one value each and can’t be optional.
+- Query fields hold one value or a list. Callers send a list by repeating the key, as in `?tag=a&tag=b`.
+- Header fields hold one value.
+- Nested objects aren’t supported in a path, a query string or a header. Put them in the request body.
+- An optional query or header field needs a default, because a caller leaves it out rather than sending `null`.
 
-<details id="paginated-contract">
-<summary>Paginated contract</summary>
+If you use a path converter such as `{id:uuid}`, give the field the matching Python type. Numbers must also be finite, so a value like `NaN` is rejected.
+
+## Lists and pagination
+
+For a list that could grow, extend `PageQuery` and return a `Page`. Callers can then ask for one page at a time with `limit` and `offset`. The limit is 20 by default and can’t go above 100. You can add filters of your own, such as `completed` here.
 
 ```python
 from tenchi.contracts import contract
@@ -120,10 +136,7 @@ list_todos_contract = contract(
 )
 ```
 
-</details>
-
-<details id="use-case-with-a-list_page-repository-method">
-<summary>Use case with a list_page repository method</summary>
+In the use case, fetch one page along with the total count, then build the response with `page`. Apply the same filters to both queries, or the total won’t match the results.
 
 ```python
 from tenchi.pagination import Page, page
@@ -141,12 +154,26 @@ async def list_todos(
     return page(items, total=total, query=query)
 ```
 
-</details>
+This example assumes your repository has a `list_page` method that does the filtering and counting in the database.
 
-See [responses](/responses) for headers and multiple successful statuses, or [the full signature](/reference) for media types, examples and request limits.
+## Limits and timeouts
 
-## Constraints
+By default, a request body can be up to 1 MiB. Set `max_request_bytes` on a contract to change that for one endpoint, for example to accept an upload. A larger body gets a `413`.
 
-Match path converters to the declared field type. For example, use a UUID field for a `uuid` path converter. The server and client reject non-finite request numbers.
+Set `timeout` to limit how long a request can take, in seconds. When time runs out, Tenchi cancels the work, lets your request context clean up and returns a `504`. The timeout only applies over HTTP. If a worker calls the same function, [set a deadline inside it](/execution#deadlines).
 
-Use Pydantic types and validators to enforce formats. JSON Schema `format` is descriptive. For uploads or slow calls, set `max_request_bytes` and `timeout` on the contract.
+## Documentation and visibility
+
+`summary`, `description` and `tags` appear in your OpenAPI document. You can also add named `request_examples` and `response_examples`, which Tenchi checks against your models so they can’t go out of date. Treat examples as public, and leave out real data and credentials.
+
+Set `deprecated=True` when callers should move to something else, and `sunset` to the date you plan to remove the endpoint. Both appear in the OpenAPI document and in response headers.
+
+`public=True` marks an endpoint that doesn’t need a signed-in user. **It doesn’t control access on its own.** Your [authentication hook](/authentication) reads it and decides what to do.
+
+## Data formats
+
+The `format` keyword in JSON Schema describes a value but doesn’t enforce anything. To require a real date or email address, use a Pydantic type that validates it.
+
+For bodies that aren’t JSON, set `request_media_type` or `response_media_type`. A request with the wrong `Content-Type` gets a `415`.
+
+See [Responses](/responses) for headers and more than one success status, or the [full signature](/reference#tenchi-contracts-contract) for every option.

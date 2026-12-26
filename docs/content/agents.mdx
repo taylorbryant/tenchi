@@ -1,12 +1,28 @@
 # Coding agents
 
-Ask an agent to limit todo titles to 120 characters. You’ll see how to check its work and catch a change that breaks existing clients.
+A coding agent works best when it can find the right code, see what a change will affect and check its own work. Tenchi gives it commands for all three. They’re the same ones you use, so you can follow along and check what it did.
 
-The starter includes `AGENTS.md` and [MCP configuration](/mcp). Agents can read the [guide index](https://tenchi.io/llms.txt) or [all guides as text](https://tenchi.io/llms-full.txt).
+This page explains what’s set up for you, then goes through a small task from the first prompt to the final review.
+
+## What an agent can use
+
+The starter has two files for agents. `AGENTS.md` describes the project’s structure and rules, and most agents read it on their own. `.mcp.json` connects editors that support it to [Tenchi’s MCP server](/mcp), which offers the commands below as tools.
+
+| To do this | An agent runs |
+| --- | --- |
+| Find the code for a feature | `tenchi map --feature todos --json` |
+| See what depends on something | `tenchi map --impact <node ID> --json` |
+| Preview new files | `tenchi make feature notes --dry-run --json` |
+| Check its work | `tenchi check --json` |
+| Look for breaking changes | `tenchi verify --base-ref <commit> --json` |
+
+These docs are also available as plain text, as a [short index](https://tenchi.io/llms.txt) or [all in one file](https://tenchi.io/llms-full.txt).
 
 ## Try a task
 
-Start with an untouched [starter](/getting-started#run-the-starter). Stop the server. From `my_app`, commit the starter and its snapshot. Keep this shell open.
+In this example you’ll ask an agent to limit todo titles to 120 characters. It sounds harmless, but it breaks anyone who sends longer titles today, so it’s a good test of whether the agent notices.
+
+Start with a new [starter app](/getting-started#run-the-starter). Stop the server, then commit everything so you have a version to compare with. Keep this terminal open.
 
 ```shell
 git init
@@ -15,7 +31,7 @@ git commit -m "Start with Tenchi"
 BASE_REF=$(git rev-parse HEAD)
 ```
 
-Give your agent this prompt. The rest of the guide shows the steps to expect if you follow along.
+Give your agent this prompt.
 
 ```text
 Read AGENTS.md and inspect the todos feature. Limit new
@@ -25,16 +41,24 @@ before updating the snapshot. Then run check and verify
 against the starting commit. Report any compatibility risk.
 ```
 
-## Inspect and preview
+It says how to test the change, and asks the agent to stop before accepting a new version of the API. The rest of this page shows what the agent should do at each step. You can run the steps yourself to see the results.
+
+## Find the code
+
+The agent starts by looking up the feature instead of searching through every file.
 
 ```shell
 uv run tenchi map --feature todos --json
 ```
 
-Look for two registered contracts, `POST /todos` and `GET /todos`. Follow `create_todo_contract` in `app/features/todos/contracts.py` to `CreateTodo` in `schemas.py`. Limit that input so the API can still return older, longer titles.
+The map lists two endpoints, `POST /todos` and `GET /todos`, with the file and line for each. From `create_todo_contract` in `app/features/todos/contracts.py`, the agent can follow the import to `CreateTodo` in `schemas.py`.
+
+That’s the model to change, and not `Todo`, because the API should still be able to return older todos with longer titles.
 
 <details id="inspect-other-changes">
-<summary>Inspect the whole app or preview a new feature</summary>
+<summary>Commands for larger changes</summary>
+
+This task doesn’t need new files. For a larger one, an agent can also look at the whole app, see what depends on one part of it and preview a new feature.
 
 ```shell
 uv run tenchi map --json
@@ -42,13 +66,13 @@ uv run tenchi map --impact port:todos.TodoRepository
 uv run tenchi make feature notes --dry-run --json
 ```
 
-Copy an exact node ID from the map for `--impact`. Follow unresolved references in the code. The last command previews [new feature files](/new-feature) without writing them. This title change needs no new files.
+The ID after `--impact` comes from the output of `map`. The map comes from reading your source, so it can miss things that are only decided when the app runs. It lists anything it couldn’t follow under `unresolved`.
 
 </details>
 
-## Reproduce the failure
+## Write a failing test
 
-Append this test to `tests/test_http.py`. The starter already imports the helpers.
+The agent adds a test to the end of `tests/test_http.py`. It tries a title of exactly 120 characters and one of 121, then checks that only the first was saved.
 
 ```python
 async def test_title_limit(tmp_path: Path) -> None:
@@ -66,16 +90,18 @@ async def test_title_limit(tmp_path: Path) -> None:
 uv run pytest tests/test_http.py -k test_title_limit
 ```
 
-Expect `201 == 422`. The original API accepts 121 characters.
+This fails with `201 == 422`, because the API still accepts 121 characters. Seeing it fail first shows that the test works.
 
-## Review the result
+## Make the change
 
-In `app/features/todos/schemas.py`, replace just `CreateTodo`. Keep the imports and `Todo`.
+In `app/features/todos/schemas.py`, the agent replaces `CreateTodo` and leaves everything else alone.
 
 ```python
 class CreateTodo(BaseModel):
     title: str = Field(min_length=1, max_length=120)
 ```
+
+Then it runs the test again and compares the API with its saved description.
 
 ```shell
 uv run pytest tests/test_http.py -k test_title_limit
@@ -84,16 +110,18 @@ git diff
 uv run tenchi openapi --diff openapi.json
 ```
 
-The test passes. Only the input model and test should have changed. The diff command exits with status `1`.
+The test passes, and only the model and the test have changed. The last command exits with status `1`, because the API is now stricter than it was.
 
 ```text
 BREAKING
   - POST /todos request body application/json property 'title': maxLength constraint changed
 ```
 
-Stop here for review. If existing clients must keep sending longer titles, keep the original contract and agree on a migration. For this local exercise, approve the change to see how verification handles it.
+This is where the agent should stop and ask you. If people need to keep sending longer titles, the change isn’t safe, however good the code is. For this exercise, accept it and see what happens next.
 
 ## Check and verify
+
+Now that you’ve accepted the change, the agent saves the new API description and runs both checks.
 
 ```shell
 uv run tenchi openapi --write openapi.json
@@ -101,17 +129,18 @@ uv run tenchi check --json
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-| Result | What to look for |
-| --- | --- |
-| `check` | `ok: true` and seven passing steps. The snapshot matches the code. |
-| `verify` | Exit `1`, `ok: false`, `openapi.status` of `incompatible` and one breaking change. |
+`check` passes. The code, the tests and the new API description all agree with each other.
 
-The new snapshot can’t erase the difference from the original commit. The agent’s handoff should make that risk clear.
+`verify` fails, with `openapi.status` set to `incompatible`. It compares with the commit from before the change, so saving a new description didn’t hide anything. A good summary from the agent makes that clear.
 
-> The API saved 120 characters and rejected 121 with `422`. Local checks passed. Existing clients that send longer titles will break.
+> The API saves titles of 120 characters and rejects 121 with a `422`. All local checks pass. Existing clients that send longer titles will break.
 
-Read the assertions before accepting the work. A [change plan](/change-plans) can also check the wiring and execution of a generated test. [Troubleshoot unexpected failures](/troubleshooting) before changing the baseline.
+[Checking and verifying changes](/verification) explains both commands in full.
 
-## Before deployment
+## Review the work
 
-Only run `uv run tenchi preflight --json` against the intended environment with read-only credentials. [Preflight](/preflight) contacts live dependencies.
+Read the test’s assertions as well as the code. A passing test only proves what it checks, and an agent can write one that doesn’t check much.
+
+If you want proof that an agent finished what it set out to do, a [change plan](/change-plans) records the files and the test it should produce, and `verify` checks them at the end.
+
+Be careful about which commands an agent can run on its own. `uv run tenchi preflight --json` connects to your real services, so only use it with read-only credentials and in the environment you mean to check.

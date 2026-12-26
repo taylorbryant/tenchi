@@ -1,10 +1,10 @@
 # Routes and server
 
-Bind each contract to a function, group the routes and give Tenchi a factory for the request context.
+A route connects a [contract](/contracts) to the [use case](/application) that handles it. The server gathers your routes into an app and gives each request its own context. This page covers both, using the files in the [starter](/getting-started).
 
-## Bind a function
+## Connect a contract to a function
 
-The [create contract](/contracts) promises a `Location` header. Use the returned todo to build it.
+In a feature’s `routes.py`, call `route` with the contract and the function. The contract for creating a todo also promises a `Location` header, so this route includes a small function that builds it from the new todo.
 
 ```python
 # app/features/todos/routes.py
@@ -28,13 +28,19 @@ routes = route_group(
 )
 ```
 
-If [binding fails](/troubleshooting#routebindingerror-at-startup), compare the function’s parameter names and annotations with the contract. Include `context` and a return annotation.
+Most routes don’t return extra headers, so `route(contract, use_case)` is enough.
 
-## Build the application
+Tenchi checks the function when the route is created. Its parameter names and types have to match the contract, it needs a `context` parameter, and it needs a return type. If something is off, you get a [`RouteBindingError`](/troubleshooting#routebindingerror-at-startup) as the app starts.
 
-In `app/server/routes.py`, combine feature groups into `api_routes`. Add [OpenAPI](/openapi) and health routes to the outer `routes` group.
+## Group your routes
 
-In `app/server/asgi.py`, the starter passes the database path from the application lifespan to each request.
+`route_group` collects a feature’s routes. In `app/server/routes.py`, the starter combines the groups from every feature into `api_routes`, then adds the [OpenAPI](/openapi) document, Swagger UI and a health check in an outer group called `routes`. Keeping them apart means your API document only describes your API.
+
+A group can also take a `prefix`, such as `"/v1"`, which is added to every path in it. If several routes can fail in the same way, list those [errors](/errors) once with `errors=(...)` on the group.
+
+## Build the app
+
+`create_app` turns the routes into a Starlette app that any ASGI server can run. This is the starter’s `app/server/asgi.py`.
 
 ```python
 from starlette.applications import Starlette
@@ -55,10 +61,29 @@ def build_app(database_path: str = DATABASE_PATH) -> Starlette:
 app = build_app()
 ```
 
-## Choose a lifetime
+The function takes the database path as an argument, so tests can build the same app with a temporary database.
 
-Open shared pools in `lifespan`. Open a [transaction](/database) in the request context. If you omit `lifespan`, use a context factory that takes no arguments.
+## Lifespan and context
+
+An app has two kinds of resources, and each has a place.
+
+**The lifespan** is for things you open once and share, such as a connection pool. It runs when the server starts and cleans up when it stops. Whatever it yields is passed to your context factory.
+
+**The context factory** runs for every request. Use it for things that belong to one request, such as a [database transaction](/database). It can return a context directly or be an async context manager, which lets it commit or roll back when the request ends.
+
+If you don’t pass a `lifespan`, the context factory takes no arguments.
 
 ## Hooks, middleware and observers
 
-Add [hooks](/authentication) for identity and [observers](/observability) to measure outcomes. Use Starlette middleware for work that wraps the whole ASGI request.
+You can run your own code around requests in three places. Which one to use depends on what the code needs to do.
+
+- **Hooks** run before the input is validated and can add to the context. Use one for [authentication](/authentication).
+- **Middleware** is ordinary Starlette middleware that wraps the whole request. Use it for things like CORS and compression.
+- **Observers** see the outcome once a response is ready, but can’t change it. Use them for [logs and metrics](/observability).
+
+## How URLs are matched
+
+- Paths are exact. If you declare `/todos`, a request to `/todos/` gets a `404`.
+- The order of your routes doesn’t matter. A fixed path such as `/todos/recent` always wins over `/todos/{todo_id}`.
+- Declaring the same method and path twice is an error when the app starts.
+- A `GET` route also answers `HEAD` requests, unless you declare one of your own.

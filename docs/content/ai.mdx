@@ -1,10 +1,12 @@
 # AI features
 
-Add a model only when a feature needs one. The [coding agent workflow](/agents) works for any Python backend.
+If your app needs to call a language model, treat the model like any other outside service. Put it behind an interface that your app owns, and keep the rules about who can do what in your own code. This page shows how to do that, and which other parts of Tenchi can help.
 
-## Call a provider
+You don’t need any of this to use a [coding agent](/agents) on your project. That works for every Tenchi app.
 
-Define the result in `app/features/support/schemas.py`. Report actual usage when the provider supplies it. Leave unknown values unset.
+## Call a model
+
+Start with what you want back. In `app/features/support/schemas.py`, describe the answer. It has room for the number of tokens and the cost, which you’ll want later for [evaluations](/evaluations). Leave them empty if your provider doesn’t report them.
 
 ```python
 from pydantic import BaseModel, Field
@@ -16,7 +18,7 @@ class Answer(BaseModel):
     cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 ```
 
-In `ports.py`, describe what the application can ask the provider to do.
+Then add a [port](/application) in `ports.py` that says what your app can ask for.
 
 ```python
 from typing import Protocol
@@ -28,12 +30,22 @@ class AnswerGenerator(Protocol):
     async def generate(self, *, question: str) -> Answer: ...
 ```
 
-Keep credentials and SDK calls in the adapter. Check access before sending source material and validate the answer before returning it. In tests, supply a deterministic adapter.
+The class that calls the provider goes in `app/infra`, along with its credentials and SDK. Your use case only knows about `AnswerGenerator`, so you can change providers without touching it, and use a fake one that always gives the same answer in tests.
 
-## Choose what to expose
+A few things stay in the use case, whichever model you use.
 
-- To let a machine call a use case, declare an [application tool](/tools).
-- To offer those tools to an MCP client, add [an authenticated server](/tool-mcp).
-- To measure answers against known cases, write [evaluations](/evaluations).
+- Check that the user can see a document before you send it to the model.
+- Check the answer before you return it. A model can produce something that doesn’t fit.
+- Never take the user’s identity from the model’s output.
 
-[Fieldnotes](/fieldnotes) combines all three and runs locally without model credentials.
+## What else you can add
+
+- [Application tools](/tools) let an AI agent call your use cases.
+- [Application MCP](/tool-mcp) makes those tools available to any app that supports MCP.
+- [Evaluations](/evaluations) score a model’s answers, so you can tell if a change made them worse.
+
+Tenchi doesn’t handle prompts, conversations, vector search or agent loops. Use a library you like for those, and keep it behind a port.
+
+## See it all together
+
+[Fieldnotes](/fieldnotes) is an example app that answers questions from your saved documents, with citations. It uses everything on this page, and runs without an account at a model provider.

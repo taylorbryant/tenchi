@@ -1,6 +1,6 @@
 export const siteName = "Tenchi";
 export const siteDescription =
-  "Build a Python API with typed contracts and plain async functions.";
+  "A Python framework for building APIs with typed contracts and plain async functions.";
 export const defaultSiteUrl = "https://tenchi.io";
 
 export const docsSections = [
@@ -19,30 +19,69 @@ export const docsSections = [
         title: "Quickstart",
         navLabel: "Quickstart",
         description:
-          "Run the starter API and test a change to how it saves todos.",
+          "Run the starter API, save a todo and change how titles are validated.",
         priority: 0.95,
       },
       {
         path: "/concepts",
         title: "Core concepts",
         navLabel: "Core concepts",
-        description: "Follow a request from its contract to the database.",
+        description:
+          "How contracts, routes, use cases, ports and adapters fit together, explained by following one request.",
         priority: 0.95,
+      },
+      {
+        path: "/architecture",
+        title: "Project structure",
+        navLabel: "Project structure",
+        description:
+          "Where each kind of file goes in a Tenchi project, and what it can import.",
+        priority: 0.9,
       },
       {
         path: "/existing-project",
         title: "Existing projects",
         navLabel: "Existing projects",
-        description: "Serve one endpoint in a Python project you already have.",
+        description:
+          "Add one Tenchi endpoint to a Python project you already have, in a single file.",
         priority: 0.95,
       },
       {
-        path: "/agents",
-        title: "Coding agents",
-        navLabel: "Coding agents",
+        path: "/comparisons",
+        title: "Choosing a framework",
+        navLabel: "Choosing a framework",
         description:
-          "Give a coding agent a specific task and review its changes.",
-        priority: 0.95,
+          "When Tenchi is a good fit, what you give up and how it compares with FastAPI, Litestar and others.",
+        priority: 0.85,
+      },
+    ],
+  },
+  {
+    label: "Tutorials",
+    routes: [
+      {
+        path: "/build-a-feature",
+        title: "Add an endpoint",
+        navLabel: "Add an endpoint",
+        description:
+          "Add an endpoint that marks a todo complete, from the contract to the database and tests.",
+        priority: 0.9,
+      },
+      {
+        path: "/secure-todos",
+        title: "Secure the todos API",
+        navLabel: "Secure the todos API",
+        description:
+          "Add sign-in tokens and give each person their own private list of todos.",
+        priority: 0.9,
+      },
+      {
+        path: "/new-feature",
+        title: "Build a new feature",
+        navLabel: "Build a new feature",
+        description:
+          "Build private bookmarks from scratch, next to an API that stays public.",
+        priority: 0.9,
       },
     ],
   },
@@ -50,46 +89,19 @@ export const docsSections = [
     label: "Building an API",
     routes: [
       {
-        path: "/build-a-feature",
-        title: "Add an endpoint",
-        navLabel: "Add an endpoint",
-        description: "Save a completed todo through a new PATCH endpoint.",
-        priority: 0.85,
-      },
-      {
-        path: "/secure-todos",
-        title: "Secure the todos API",
-        navLabel: "Secure a feature",
-        description: "Limit reads and writes to each todo’s owner.",
-        priority: 0.85,
-      },
-      {
-        path: "/new-feature",
-        title: "Build a new feature",
-        navLabel: "Build a new feature",
-        description: "Add private bookmarks to the starter and test two users.",
-        priority: 0.85,
-      },
-      {
-        path: "/architecture",
-        title: "Project structure",
-        navLabel: "Project structure",
-        description: "Find the right file for each part of a feature.",
-        priority: 0.85,
-      },
-      {
         path: "/contracts",
         title: "Contracts",
         navLabel: "Contracts",
         description:
-          "Describe the HTTP request, successful response and possible errors.",
+          "Describe an endpoint’s URL, inputs, responses and errors in one place.",
         priority: 0.85,
       },
       {
         path: "/application",
         title: "Use cases and ports",
         navLabel: "Use cases and ports",
-        description: "Pass a repository into an async function.",
+        description:
+          "Write the function behind an endpoint and keep it separate from the database.",
         priority: 0.85,
       },
       {
@@ -97,70 +109,109 @@ export const docsSections = [
         title: "Routes and server",
         navLabel: "Routes and server",
         description:
-          "Connect contracts to functions and build a Starlette app.",
+          "Connect contracts to functions, build the app and give each request its own context.",
         priority: 0.85,
       },
       {
         path: "/responses",
         title: "Responses",
         navLabel: "Responses",
-        description: "Return typed headers, bodies and status codes.",
+        description:
+          "Return headers, more than one success status, files and streams.",
         priority: 0.85,
       },
       {
         path: "/errors",
         title: "Errors",
         navLabel: "Errors",
-        description: "Define the errors callers can handle.",
+        description:
+          "Give callers stable error codes they can handle, and trace a failed request.",
         priority: 0.85,
       },
       {
         path: "/authentication",
         title: "Authentication",
         navLabel: "Authentication",
-        description: "Verify identity and check permissions.",
+        description:
+          "Find out who is making a request and decide what they can do.",
+        priority: 0.85,
+      },
+      {
+        path: "/database",
+        title: "Database transactions",
+        navLabel: "Database transactions",
+        description:
+          "Give each request its own transaction, prevent lost updates and run migrations safely.",
+        priority: 0.85,
+      },
+      {
+        path: "/configuration",
+        title: "Configuration",
+        navLabel: "Configuration",
+        description:
+          "Read settings from the environment and check them when your app starts.",
         priority: 0.85,
       },
       {
         path: "/testing",
         title: "Testing",
         navLabel: "Testing",
-        description: "Test a function, an API call and a raw HTTP response.",
+        description:
+          "Test a function on its own or through HTTP, without starting a server.",
         priority: 0.85,
       },
       {
         path: "/client",
         title: "Python client",
         navLabel: "Python client",
-        description: "Call an API with its contract and handle errors.",
+        description:
+          "Call your API from other Python code with full types, errors and retries.",
+        priority: 0.85,
+      },
+      {
+        path: "/openapi",
+        title: "OpenAPI",
+        navLabel: "OpenAPI",
+        description:
+          "Generate an OpenAPI document and find out when a change would break existing callers.",
         priority: 0.85,
       },
     ],
   },
   {
-    label: "Development",
+    label: "Checks and coding agents",
     routes: [
       {
-        path: "/openapi",
-        title: "OpenAPI",
-        navLabel: "OpenAPI",
-        description: "Review a change to the API before updating its snapshot.",
-        priority: 0.85,
+        path: "/verification",
+        title: "Checking and verifying changes",
+        navLabel: "Checks and verification",
+        description:
+          "What tenchi check and tenchi verify do, how to read the results and how to choose what’s required.",
+        priority: 0.9,
+      },
+      {
+        path: "/agents",
+        title: "Coding agents",
+        navLabel: "Coding agents",
+        description:
+          "What a coding agent can use in a Tenchi project, and how to review its work.",
+        priority: 0.95,
       },
       {
         path: "/mcp",
         title: "Connect a coding agent",
-        navLabel: "Agent MCP",
+        navLabel: "Agent MCP server",
         description:
-          "Give an editor access to inspection, previews and checks.",
+          "Connect your editor to Tenchi’s MCP server so an agent can inspect and check your project.",
         priority: 0.85,
       },
       {
         path: "/change-plans",
         title: "Change plans",
         navLabel: "Change plans",
-        description: "Generate a use case and verify its wiring and test.",
-        priority: 0.85,
+        description:
+          "Record what a finished change should contain, then check that it does.",
+        priority: 0.8,
       },
     ],
   },
@@ -168,31 +219,51 @@ export const docsSections = [
     label: "Background work",
     routes: [
       {
-        path: "/execution",
-        title: "Workers and scripts",
-        navLabel: "Workers and scripts",
-        description: "Run a use case outside an HTTP request.",
-        priority: 0.85,
-      },
-      {
         path: "/jobs",
         title: "Background jobs",
         navLabel: "Background jobs",
-        description: "Queue a typed message and dispatch it to a handler.",
+        description:
+          "Send typed messages to a queue and handle them in a worker.",
         priority: 0.85,
       },
       {
         path: "/tasks",
         title: "Operational tasks",
         navLabel: "Operational tasks",
-        description: "Run maintenance commands with validated inputs.",
+        description:
+          "Run repairs and backfills as commands with validated input.",
+        priority: 0.85,
+      },
+      {
+        path: "/execution",
+        title: "Workers and scripts",
+        navLabel: "Workers and scripts",
+        description:
+          "Run a use case from a script, a cron job or your own worker.",
         priority: 0.85,
       },
       {
         path: "/reliability",
         title: "Retries and delivery",
         navLabel: "Retries and delivery",
-        description: "Keep database writes and deferred work in sync.",
+        description:
+          "Make sure follow-up work isn’t lost when something fails, and handle duplicates.",
+        priority: 0.85,
+      },
+      {
+        path: "/idempotency",
+        title: "Idempotency",
+        navLabel: "Idempotency",
+        description:
+          "Let callers retry a write safely without creating a second record.",
+        priority: 0.85,
+      },
+      {
+        path: "/webhooks",
+        title: "Signed webhooks",
+        navLabel: "Signed webhooks",
+        description:
+          "Receive events from another service and check that they’re genuine.",
         priority: 0.85,
       },
     ],
@@ -204,63 +275,39 @@ export const docsSections = [
         path: "/production",
         title: "Production checklist",
         navLabel: "Checklist",
-        description: "Decide what to check before a release.",
-        priority: 0.85,
-      },
-      {
-        path: "/configuration",
-        title: "Configuration",
-        navLabel: "Configuration",
-        description: "Validate environment settings at startup.",
-        priority: 0.85,
-      },
-      {
-        path: "/database",
-        title: "Database transactions",
-        navLabel: "Databases",
-        description: "Scope a transaction to each request.",
-        priority: 0.85,
-      },
-      {
-        path: "/idempotency",
-        title: "Idempotency",
-        navLabel: "Idempotency",
-        description: "Replay the result of a repeated write.",
-        priority: 0.85,
-      },
-      {
-        path: "/rate-limits",
-        title: "Rate limits",
-        navLabel: "Rate limits",
-        description: "Apply a quota to an authenticated user.",
-        priority: 0.85,
-      },
-      {
-        path: "/webhooks",
-        title: "Signed webhooks",
-        navLabel: "Signed webhooks",
-        description: "Verify an incoming event before reading its payload.",
-        priority: 0.85,
-      },
-      {
-        path: "/observability",
-        title: "Observability",
-        navLabel: "Observability",
-        description: "Measure requests without collecting payloads.",
-        priority: 0.85,
-      },
-      {
-        path: "/preflight",
-        title: "Preflight checks",
-        navLabel: "Preflight checks",
-        description: "Test access to deployment dependencies.",
+        description:
+          "What to decide before you launch, and what to check at each stage of a release.",
         priority: 0.85,
       },
       {
         path: "/deployment",
         title: "Deployment",
         navLabel: "Deployment",
-        description: "Run an ASGI server and check its health.",
+        description:
+          "Run your app with an ASGI server, set up health checks and release a new version.",
+        priority: 0.85,
+      },
+      {
+        path: "/preflight",
+        title: "Preflight checks",
+        navLabel: "Preflight checks",
+        description:
+          "Check that a new version can reach its database and other services before it goes live.",
+        priority: 0.85,
+      },
+      {
+        path: "/rate-limits",
+        title: "Rate limits",
+        navLabel: "Rate limits",
+        description: "Limit how often each user can do something.",
+        priority: 0.85,
+      },
+      {
+        path: "/observability",
+        title: "Observability",
+        navLabel: "Observability",
+        description:
+          "Report request times and errors with OpenTelemetry or your own logs.",
         priority: 0.85,
       },
     ],
@@ -272,35 +319,40 @@ export const docsSections = [
         path: "/ai",
         title: "AI features",
         navLabel: "AI features",
-        description: "Keep a model provider behind a Python interface.",
+        description:
+          "Call a language model from your app without tying your code to one provider.",
         priority: 0.85,
       },
       {
         path: "/tools",
         title: "Application tools",
         navLabel: "Application tools",
-        description: "Expose a use case to a machine caller.",
+        description:
+          "Let an AI agent call your use cases, with your own permission rules.",
         priority: 0.85,
       },
       {
         path: "/tool-mcp",
         title: "Application MCP",
         navLabel: "Application MCP",
-        description: "Control tool discovery, approval and access.",
+        description:
+          "Offer your tools to AI apps over MCP, and control who can see and call them.",
         priority: 0.85,
       },
       {
         path: "/evaluations",
         title: "Evaluations",
         navLabel: "Evaluations",
-        description: "Measure quality and usage on known inputs.",
+        description:
+          "Score a model’s answers so you can tell if a change made them better or worse.",
         priority: 0.85,
       },
       {
         path: "/fieldnotes",
         title: "Fieldnotes example",
         navLabel: "Fieldnotes example",
-        description: "Run a backend that answers questions with citations.",
+        description:
+          "Run an example app that answers questions from saved documents, with citations.",
         priority: 0.85,
       },
     ],
@@ -312,14 +364,16 @@ export const docsSections = [
         path: "/cli",
         title: "CLI reference",
         navLabel: "CLI commands",
-        description: "Look up a Tenchi command or option.",
+        description:
+          "Every Tenchi command, with its options and what it’s for.",
         priority: 0.85,
       },
       {
         path: "/reference",
         title: "Python API",
         navLabel: "Python API",
-        description: "Look up signatures, return values and common mistakes.",
+        description:
+          "Signatures and explanations for Tenchi’s functions and classes.",
         priority: 0.85,
       },
       {
@@ -327,21 +381,15 @@ export const docsSections = [
         title: "Troubleshooting",
         navLabel: "Troubleshooting",
         description:
-          "Diagnose startup errors, failed requests and failing checks.",
+          "Find out why a request, a check or your app’s startup is failing.",
         priority: 0.85,
       },
       {
         path: "/stability",
         title: "Releases and upgrades",
         navLabel: "Upgrading",
-        description: "Check compatibility when updating Tenchi.",
-        priority: 0.85,
-      },
-      {
-        path: "/comparisons",
-        title: "Choosing a framework",
-        navLabel: "Comparisons",
-        description: "Compare how Python frameworks define an endpoint.",
+        description:
+          "How to upgrade Tenchi safely, and what changed in recent versions.",
         priority: 0.85,
       },
     ],

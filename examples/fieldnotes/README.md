@@ -71,5 +71,6 @@ uv run tenchi eval run
 uv run tenchi preflight
 ```
 
-See the [Fieldnotes guide](https://tenchi.io/fieldnotes) for provider deadlines,
-MCP approval behavior, and the model-evaluation migration.
+See the [Fieldnotes guide](https://tenchi.io/fieldnotes) for a walkthrough, and
+[application MCP](https://tenchi.io/tool-mcp) and
+[evaluations](https://tenchi.io/evaluations) for how approvals and scoring work.

@@ -1,14 +1,16 @@
 # Rate limits
 
-Limit how often one authenticated caller can perform an operation. For example, allow five task creations per minute.
+A rate limit stops one person from using an operation too often, such as creating more than five tasks a minute. Tenchi counts how many times each user has done something within a period of time and turns them away once they reach the limit.
 
-## Declare the response
+This is for signed-in users, whose identity you’ve already checked. To protect your app from a flood of anonymous requests, use your proxy or API gateway, which can stop them before they reach your code.
 
-Add `RATE_LIMITED` from `tenchi.rate_limits` to the contract’s `errors`. An exhausted window returns `429` with a `Retry-After` header.
+## Tell callers about the limit
 
-## Consume one request
+Add `RATE_LIMITED` from `tenchi.rate_limits` to the contract’s `errors`. When someone goes over, they get a `429` with a `Retry-After` header that says how many seconds to wait.
 
-Give the context a `RateLimitStore`. Check permissions before charging the user. In the use case, call this helper before the protected operation.
+## Apply the limit
+
+Call `enforce_rate_limit` in the use case, before the work you want to limit. The store comes from your context.
 
 ```python
 from tenchi.rate_limits import enforce_rate_limit
@@ -22,10 +24,25 @@ await enforce_rate_limit(
 )
 ```
 
-Derive `user.id` from verified identity. For [idempotent writes](/idempotency), place the call inside the protected operation so replays cost nothing.
+This allows five calls per minute for each user. `namespace` names the operation, so different operations have separate limits. `scope` says who the limit applies to. Take it from the signed-in user and never from the request, or someone could use up another person’s allowance.
 
-## Check your adapter
+If some calls cost more than others, pass `cost` to count them as more than one.
 
-Use `MemoryRateLimitStore` in local tests. Production workers need a shared store that consumes capacity atomically. Run `verify_rate_limit_store` from `tenchi.testing` against your adapter.
+## Decide what counts
 
-Handle unauthenticated request floods at the proxy or gateway.
+Where you put the call decides what you’re counting.
+
+- **After the permission check**, people aren’t charged for things they weren’t allowed to do.
+- **Inside [`run_idempotently`](/idempotency)**, a retry with the same key is free, because the work doesn’t run again.
+
+It also depends on where the counts are stored. If they’re part of the same transaction as the work, a failed attempt is undone and doesn’t count. To count failures too, store them separately.
+
+## How the period works
+
+The first call starts the clock. When the period is over, the count goes back to zero with the next call. That means someone can make five calls just before the reset and five more just after. If that’s a problem, use a gateway that spreads requests out more evenly.
+
+## Store the counts
+
+`MemoryRateLimitStore` works for tests and on your own machine. It keeps counts in one process and forgets them on restart, so it isn’t suitable for production.
+
+If you run more than one worker, they need to share a store that can check and update a count in one step. Otherwise, two requests at the same moment could both get the last place. Taskboard has [an example for SQLite](https://github.com/taylorbryant/tenchi/blob/main/examples/taskboard/app/infra/sqlite_rate_limits.py). Run [`verify_rate_limit_store`](/testing#test-your-own-store-adapters) against your own to check that it behaves.

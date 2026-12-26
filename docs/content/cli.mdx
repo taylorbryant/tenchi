@@ -1,8 +1,12 @@
 # CLI reference
 
-These commands cover Tenchi 0.21. Run them from your app’s root after creation. Use `uv run tenchi --help` to list commands and add `--help` to a command for its options.
+The `tenchi` command creates projects, generates files, shows how your app fits together and checks your changes. This page lists what each command does, for Tenchi 0.21.
+
+Run commands from your project’s root folder with `uv run tenchi`. Add `--help` to any of them to see all its options.
 
 ## Create an application
+
+`tenchi new` creates a project with a working todos API. You run it with `uvx`, because there’s no project to install it in yet.
 
 ```shell
 uvx tenchi new my_app
@@ -11,30 +15,48 @@ uv sync
 uv run tenchi dev
 ```
 
-Use `--with jobs` or `--with tools` on `new` to add either capability or both. Use `--full` instead for all optional server modules, including tasks, evaluations and preflight.
+| Option | What it adds |
+| --- | --- |
+| `--with jobs` | Server setup for [background jobs](/jobs) |
+| `--with tools` | Server setup for [application tools](/tools) |
+| `--full` | Server setup for everything optional, including tasks, evaluations and preflight checks |
+
+You can use both `--with` options together. You can also add these later.
+
+`tenchi dev` starts the server and restarts it when you change a file. It’s only for development. See [Deployment](/deployment) for production.
 
 ## Generate files
+
+`tenchi make` creates files that follow the standard [project structure](/architecture). Add `--dry-run` to see what it would create.
 
 ```shell
 uv run tenchi make feature notes --dry-run
 ```
 
-If the preview looks right, create the feature and a use case.
+If that looks right, create the feature, then a use case for it.
 
 ```shell
 uv run tenchi make feature notes
 uv run tenchi make use-case notes create_note
 ```
 
-A feature can include `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`. Select each explicitly. For a use case with an existing contract, see [change plans](/change-plans).
+Generators never change a file that already exists. They finish with a list of what’s left for you to connect.
 
-To add server support to an existing project, preview `make capability jobs` or `make capability tools`. Remove `--dry-run` to create the group, snapshot and test. Register the feature and update `tenchi.toml` yourself.
+A feature starts with the files that every feature needs. To include the optional ones, add `--with jobs`, `--with tasks`, `--with tools` or `--with evaluations`.
+
+If you’ve already written the contract, `make use-case` can work out the function’s signature from it with `--from-contract`. [Add an endpoint](/build-a-feature#describe-the-endpoint) has an example, and [change plans](/change-plans) use the same option.
+
+To set up jobs or tools in an existing project, use `make capability`.
 
 ```shell
 uv run tenchi make capability jobs --dry-run --json
 ```
 
+If the files look right, run it again without `--dry-run`. It creates the server file, a snapshot and a test. You then add the matching line to `tenchi.toml` and connect your feature.
+
 ## Inspect the app
+
+These commands only read your project, so you can run them at any time.
 
 ```shell
 uv run tenchi routes
@@ -43,60 +65,53 @@ uv run tenchi map --impact port:todos.TodoRepository
 uv run tenchi doctor
 ```
 
-`--impact` takes an exact node ID in place of `--feature`. Use the result to find related files and tests. Inspect unresolved references yourself.
+- `routes` lists every endpoint with its status codes and errors.
+- `map` lists the parts of a feature and how they connect. With `--impact`, it shows what depends on one part. Copy the ID from the output of `map`.
+- `doctor` checks that files are where they should be and only import what they’re [allowed to](/architecture#what-can-import-what).
+
+The map comes from reading your source, so it can miss connections that only exist when the app runs. It lists anything it couldn’t follow as unresolved.
 
 ## Run every check
+
+Use this while you work, to find problems before you commit.
 
 ```shell
 uv run tenchi check
 ```
 
-Tenchi checks policy, formatting, lint, types, tests, architecture and snapshot drift. All steps run even if one fails. [Troubleshoot the failing step](/troubleshooting) and rerun.
+This checks formatting, types, tests, project structure and snapshots. Every step runs, even after one fails. [Checking and verifying changes](/verification#run-every-check) lists the steps, and [Troubleshooting](/troubleshooting) helps when one fails.
 
-If `policy` names a missing stage, set it under `[verify]` in `tenchi.toml`. A minimal project starts with the first three settings. Add the last three only for capabilities you use.
-
-<details id="example-policy-with-all-stages">
-<summary>Example policy with all stages</summary>
-
-```toml
-schema_version = 1
-
-[verify]
-check = true
-architecture = true
-openapi = true
-jobs = true
-tools = true
-evaluations = true
-```
-
-</details>
-
-An explicit `false` requests a historical skip. Local snapshot checks still run. With no policy file, built-in defaults apply.
+The settings for these checks are in `tenchi.toml`. See the [example with every option](/verification#example-policy-with-all-stages).
 
 <details id="why-does-pytest-behave-differently-inside-check">
 <summary>Why does pytest behave differently inside check?</summary>
 
-Tenchi starts installed modules with Python’s `-P` option. It clears inherited `PYTHONPATH`, `PYTEST_ADDOPTS` and `PYTEST_PLUGINS` for pytest. Set import paths, selection and plugins in the project.
+`check` ignores `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTHONPATH` from your shell, so everyone who runs it gets the same result. It also doesn’t add the current folder to Python’s import path. If your tests need a plugin, an option or an extra path, set it in the project.
 
 </details>
 
 ## Verify a completed change
 
+Use this when you’re finished, to find changes that would break existing callers.
+
 ```shell
 uv run tenchi verify --base-ref origin/main --json
 ```
 
-Choose a Git ref from before the change. The [receipt](/change-plans#verification-terms) records the commit, source digest, configured checks, architecture and compatibility. Weakening a required stage fails verification. If a check changes tracked or nonignored files, inspect the changes before trying again.
+It runs every check, then compares your work with an older commit. Choose a commit or branch from before you started. [Verify a finished change](/verification#verify-a-finished-change) explains how to read the result.
 
 <details id="source-changed-during-verification">
 <summary>Source changed during verification</summary>
 
-The digest includes tracked files and nonignored untracked files. Add generated caches and logs to the project’s `.gitignore`. Global Git excludes and `.git/info/exclude` do not hide them from verification. Source links must resolve inside the app root.
+`verify` fails if your files change while it’s running, because the result wouldn’t describe a single version of your code. The usual cause is a test or a tool that leaves files behind.
+
+Add those files to the project’s `.gitignore`. A global Git ignore file or `.git/info/exclude` won’t help, because other people don’t have them. Symbolic links also have to point to something inside the project.
 
 </details>
 
 ## Compare snapshots
+
+A [snapshot](/verification#snapshots) is a saved description of something that others rely on. There are four, and each has its own command.
 
 | Command after `uv run tenchi` | Snapshot |
 | --- | --- |
@@ -105,20 +120,39 @@ The digest includes tracked files and nonignored untracked files. Add generated 
 | [tools](/tools) | `tools.json` |
 | [eval snapshot](/evaluations) | `evaluations.json` |
 
-Use `--check FILE` for exact drift, `--diff FILE` for compatibility, or `--diff-ref REF --snapshot FILE` for a Git comparison. Review the report before using `--write FILE`.
+They all take the same options.
+
+| Option | What it does |
+| --- | --- |
+| `--diff FILE` | Shows what changed and whether it would break anyone |
+| `--diff-ref REF --snapshot FILE` | Does the same with the version in an older commit |
+| `--check FILE` | Fails if the snapshot doesn’t match your code exactly |
+| `--write FILE` | Saves a new snapshot |
+
+Look at the difference before you save, because afterwards there’s nothing left to compare.
 
 <details id="first-adoption-and-missing-snapshots">
-<summary>First adoption and missing snapshots</summary>
+<summary>The first snapshot for an existing feature</summary>
 
-If an optional module was absent at the baseline, `verify` records first adoption automatically. If it already existed without a snapshot, confirm that history before using `--allow-missing-job-baseline`, `--allow-missing-tool-baseline` or `--allow-missing-evaluation-baseline` once.
+If you’ve just added jobs, tools or evaluations, `verify` knows that the older commit can’t have a snapshot for them.
+
+If the older commit had the feature but no snapshot, `verify` fails, because it can’t compare. Make sure the file wasn’t renamed or deleted. Then allow it once with `--allow-missing-job-baseline`, `--allow-missing-tool-baseline` or `--allow-missing-evaluation-baseline`.
 
 </details>
 
 ## Other commands
 
-- [`task list` and `task run`](/tasks) discover and execute maintenance operations.
-- [`eval list` and `eval run`](/evaluations) inspect and score cases.
-- [`preflight`](/preflight) checks deployment dependencies.
-- [`mcp`](/mcp) starts the coding-agent server.
+These have their own pages, which explain how to set them up.
 
-For automation, `--json` or `--diff-format json` emits one versioned object on supported commands. Read the exit code and result. Early failures return `operation_error`.
+| Command | What it does |
+| --- | --- |
+| [`task list`, `task run`](/tasks) | Lists and runs maintenance tasks |
+| [`eval list`, `eval run`](/evaluations) | Lists and runs evaluations |
+| [`preflight`](/preflight) | Checks the environment before a release |
+| [`mcp`](/mcp) | Starts the server that coding agents connect to |
+
+## Use the results in a script
+
+Add `--json` to get a result that a program can read. When you compare snapshots, the option is `--diff-format json`. Either way, you get one JSON object with a `schema_version`.
+
+Look at the exit code first. It’s `0` when everything passed. If a command fails before it has a result, the object is an `operation_error` with a `code` that says why.

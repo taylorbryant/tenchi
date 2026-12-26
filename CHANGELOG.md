@@ -7,6 +7,12 @@ versions may change the public API.
 
 ## [Unreleased]
 
+### Changed
+
+- Rewrote the documentation to explain what each feature is for and why it
+  works the way it does, instead of listing steps. A new page covers
+  `tenchi check` and `tenchi verify`, and the tutorials have their own section.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added

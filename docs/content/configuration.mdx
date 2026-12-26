@@ -1,10 +1,12 @@
 # Configuration
 
-Load settings once at startup. Give each adapter only the values it uses.
+Read your app’s settings once, when it starts, and check them right away. If a database URL is missing or a timeout isn’t a number, you’ll find out during the deploy instead of when the first request needs it.
+
+This page is about the settings your running app uses. The `tenchi.toml` file is separate. It tells [`tenchi check` and `tenchi verify`](/verification) what to look at.
 
 ## Read the environment
 
-For a PostgreSQL app, validate the connection URL, secret and timeout in `app/server/settings.py`.
+A Pydantic model works well for settings, and you already have Pydantic installed. This example for an app that uses PostgreSQL goes in `app/server/settings.py`.
 
 ```python
 import os
@@ -42,18 +44,23 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     )
 ```
 
-Call `load_settings()` when composing the server. The timeout defaults to 10 seconds. Pass `str(settings.database_url)` to drivers that expect a string.
+Call `load_settings()` in your server code before you build the app. If a value is missing or invalid, Pydantic raises an error that names it. The timeout is optional and defaults to 10 seconds.
+
+`load_settings` takes the environment as an argument, which makes it easy to test. If you’d rather use a package such as `pydantic-settings`, that works too.
+
+## Pass on only what’s needed
+
+Give each adapter the values it uses, and keep the settings object out of your use cases. A repository needs a connection, for example, but it doesn’t need to know the URL. Some drivers expect a plain string, so convert the URL with `str(settings.database_url)`.
 
 ## Keep secrets out of logs
 
-`SecretStr` masks the secret in ordinary displays. Keep settings, connection strings and raw validation errors out of logs.
+`SecretStr` hides the value when the object is printed, so it won’t show up in a log by accident. Call `get_secret_value()` only where you hand the secret to the client that needs it.
 
-## Test the configuration
+It can’t protect you everywhere. Don’t log the environment, connection strings or the raw text of a validation error, because any of them can contain a secret.
 
-Pass a dictionary instead of changing the process environment.
+## Test your settings
 
-<details id="test-a-missing-or-invalid-setting">
-<summary>Test a missing or invalid setting</summary>
+Pass a dictionary to try different values without changing the real environment.
 
 ```python
 import pytest
@@ -70,6 +77,4 @@ def test_requires_the_auth_secret() -> None:
         )
 ```
 
-</details>
-
-Keep [preflight checks](/preflight) separate. A valid setting alone cannot tell you whether the database accepts connections.
+Valid settings don’t prove that the database is reachable. For that, add a [preflight check](/preflight).

@@ -1,10 +1,14 @@
 # Secure the todos API
 
-Give Alice and Bob separate lists. A missing token should return `401`. Bob should get `404` if he tries to complete Alice’s todo.
+In this tutorial you’ll give each person their own todos. Alice and Bob will each sign in with a token and see only their own list. A request without a token will get a `401`, and if Bob tries to complete Alice’s todo, he’ll get a `404`, as if it didn’t exist.
 
-## Start with a fresh database
+This builds on [Add an endpoint](/build-a-feature), so finish that first. [Authentication](/authentication) explains the ideas behind it.
 
-Start with the [completion endpoint](/build-a-feature). If you skipped the quickstart, copy its [`CreateTodo` model and imports](/getting-started#trim-the-title) into `schemas.py` and keep `CompleteTodoParams`. Commit this version and record its baseline.
+## Before you start
+
+The tests here expect titles to be trimmed. If you skipped that part of the quickstart, copy its [`CreateTodo` model and imports](/getting-started#trim-the-title) into `schemas.py`, and keep `CompleteTodoParams`.
+
+Commit what you have, and remember the commit so you can compare with it later.
 
 ```shell
 git add .
@@ -12,13 +16,13 @@ git commit -m "Complete the todo feature"
 BASE_REF=$(git rev-parse HEAD)
 ```
 
-Use a new local database for this exercise. The new `owner_id` column requires an [ownership migration](/database) for existing data.
+You’ll add an `owner_id` column to the todos table, so use a new local database for this tutorial. In a real app with existing data, you’d write a [migration](/database#migrations) and decide who owns the old records.
 
-Open each file name below and copy its complete contents. Leave the contracts, schemas, feature routes, runtime and port wiring as they are.
+Each file below is complete. Open its name and copy the whole thing. You won’t need to change the contracts, the schemas, the feature’s routes or the wiring that opens the database.
 
-## Identify the owner
+## Define users and owners
 
-Derive `OwnerScope` from the verified user. Keep the owner ID out of the request body.
+Start with an error for requests without a valid user, and a few types. `User` is the person who signed in. `OwnerScope` says whose records a query may touch, and it can only be made from a signed-in user. The request body never includes an owner, so nobody can ask for someone else’s records.
 
 <details id="app-shared-errors-py">
 <summary>app/shared/errors.py</summary>
@@ -80,9 +84,11 @@ def require_owner_scope(user: User | None) -> OwnerScope:
 
 </details>
 
-## Scope reads and writes
+## Limit queries to one owner
 
-Require the scope in the port and both adapters. Put the owner predicate in the SQL update itself. Checking ownership after the update would be too late.
+Every repository method now takes an `OwnerScope`. Because it’s a required argument, you can’t forget to pass it.
+
+In the SQL, the owner is part of the `WHERE` clause for reads and for updates. Checking who owns a todo after updating it would be too late.
 
 <details id="app-features-todos-ports-py">
 <summary>app/features/todos/ports.py</summary>
@@ -236,9 +242,9 @@ def _row_to_todo(row: Any) -> Todo:
 
 </details>
 
-## Check every use case
+## Require a user in each use case
 
-Start with an anonymous context. Require an owner inside each function so a direct call enforces the same rule as HTTP.
+The context gets a `user` field that starts out empty. Each function asks for the owner before it does anything else, and raises `unauthorized` if nobody is signed in. A script or a worker that calls the function directly has to follow the same rule.
 
 <details id="app-server-context-py">
 <summary>app/server/context.py</summary>
@@ -319,11 +325,13 @@ async def complete_todo(params: CompleteTodoParams, context: AppContext) -> Todo
 
 </details>
 
-## Connect the authentication hook
+## Identify the caller
 
-Use the demo tokens only on your machine. Replace the directory with your identity provider before deployment.
+A hook runs before each request. It reads the bearer token, looks up the user and puts them in the context.
 
-The hook sets the user on a new context. The route group declares the authentication error and the OpenAPI bearer requirement. Keep your existing `OPENAPI_TITLE` if your project has a different name.
+The tokens here are fixed, so **only use them on your own machine**. Before you deploy, replace `StaticTokenDirectory` with one that checks tokens with your identity provider.
+
+The routes file declares `unauthorized` for every todo endpoint and adds the bearer token to your OpenAPI document. If your project isn’t called `my_app`, keep your own `OPENAPI_TITLE`.
 
 <details id="app-infra-static_token_directory-py">
 <summary>app/infra/static_token_directory.py</summary>
@@ -446,9 +454,9 @@ app = build_app()
 
 </details>
 
-## Test isolation
+## Test with two users
 
-Share one repository between the two users. After Bob’s rejected update, check that Alice’s original record is unchanged. Keep the existing OpenAPI snapshot test.
+These tests give Alice and Bob the same repository, so they’d fail if a query ignored the owner. After Bob’s attempt is rejected, they also check that Alice’s todo hasn’t changed. Leave the OpenAPI snapshot test as it is.
 
 <details id="app-features-todos-tests-test_create_todo-py">
 <summary>app/features/todos/tests/test_create_todo.py</summary>
@@ -633,13 +641,15 @@ async def test_failed_repository_scope_rolls_back(tmp_path: Path) -> None:
 
 ## Review the breaking change
 
+Format the code, then compare the new API with the commit you saved at the start.
+
 ```shell
 uv run ruff check --fix .
 uv run ruff format .
 uv run tenchi openapi --diff-ref "$BASE_REF" --snapshot openapi.json
 ```
 
-Expect a nonzero exit. Existing clients now need bearer tokens. For this local tutorial, accept the new snapshot.
+This command fails, and it should. People who call your API without a token today will get an error after this change. In a real project you’d plan how to move them over before going further. For this tutorial, accept the change and save the new description.
 
 ```shell
 uv run tenchi openapi --write openapi.json
@@ -647,11 +657,11 @@ uv run tenchi check
 uv run tenchi verify --base-ref "$BASE_REF" --json
 ```
 
-`check` should pass. `verify` should flag the change against the original public API. Plan a migration for existing callers before shipping it.
+`check` passes, because your code matches the description you just saved. `verify` still fails, because it compares with the commit from before you started, when the API was public. Saving a new description doesn’t hide a breaking change.
 
 ## Try both users
 
-Start `my_app` with a new database. For another project name, use the environment prefix in its README.
+Start the app with a new database. If your project has a different name, its README shows which variable to use.
 
 ```shell
 MY_APP_DATABASE=secure-todos.db uv run tenchi dev
@@ -669,4 +679,9 @@ curl http://127.0.0.1:8000/todos \
   -H 'Authorization: Bearer bob-token'
 ```
 
-Expect `201` for Alice and an empty list for Bob.
+Alice gets her new todo back. Bob gets an empty list.
+
+## Next steps
+
+- [Build a new feature](/new-feature) has private and public endpoints in the same app.
+- [Authentication](/authentication) covers rules that go beyond a single owner, such as team membership.

@@ -1,13 +1,16 @@
 # Preflight checks
 
-Check that a release can read its dependencies before routing traffic. Preflight runs separately from `check` and `verify`.
+A preflight check runs just before a release and makes sure the new version can reach what it depends on, such as the database. It catches problems that your tests can’t see, like a wrong password or a migration that hasn’t run.
 
-## Define a read-only check
+`tenchi check` looks at your code. Preflight looks at the environment the code is about to run in.
 
-Write a zero-argument async function. Return normally on success or raise on failure. Use a read-only connection so a missing database stays missing.
+## Write a check
 
-<details id="app-infra-preflight_database-py">
-<summary>app/infra/preflight_database.py</summary>
+A check is an async function without arguments. If it finishes, the check passed. If it raises an error, it failed.
+
+These two look at the starter’s SQLite database. First, add a way to open it that can’t change anything. Without `mode=ro`, SQLite would create an empty database when the file is missing, and the check would pass.
+
+### Read-only connection
 
 ```python
 # app/infra/preflight_database.py
@@ -27,12 +30,9 @@ async def open_preflight_connection(
         yield connection
 ```
 
-</details>
+Then write the checks and list them in `app/server/preflight.py`. The first makes sure the database opens. The second compares its schema version with the one this release needs, so replace `7` with yours. The starter doesn’t set a version, so this one only works if your migrations do.
 
-Register the functions as `checks` in `app/server/preflight.py`. Replace the example schema version with the version your release requires.
-
-<details id="app-server-preflight-py">
-<summary>app/server/preflight.py</summary>
+### The checks
 
 ```python
 # app/server/preflight.py
@@ -70,16 +70,24 @@ checks = preflight_group(
 )
 ```
 
-</details>
+Each check has a code that shows up when it fails, so whoever runs the release knows where to look.
 
-## Run against the target
+Checks must not change anything. Use an account that can only read, because Tenchi can’t stop a function from writing. Put migrations and repairs in their own steps.
+
+## Run the checks
+
+Run this in the environment you’re about to deploy to.
 
 ```shell
 uv run tenchi preflight --timeout 3 --json
 ```
 
-Checks run concurrently with a timeout per check. They open their own resources without the application lifespan or request context.
+All checks run at the same time. Each one gets five seconds unless you set its own `timeout`, and `--timeout` can make that shorter but not longer. The command fails if any check does, so you can use it to stop a release.
 
-## If a check fails
+Checks don’t use your app’s context or lifespan, so each one opens its own connection.
 
-Use the check name and stable failure code to investigate. The command exits nonzero without returning dependency values or exception messages. Run [migrations](/database) or [repairs](/tasks) separately, then repeat preflight.
+## When a check fails
+
+The result has the name of the check and its failure code. It leaves out the error message, because that could contain a connection string or a password, and it hides anything the check prints. If you need the details, have the check send them to your logging service.
+
+Fix the cause, then run preflight again. That might mean running a [migration](/database#migrations) or a [repair task](/tasks) first.

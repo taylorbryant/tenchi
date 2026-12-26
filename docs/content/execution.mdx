@@ -1,10 +1,12 @@
 # Workers and scripts
 
-Use `execute` when a worker or script needs the same input validation as a route.
+You can run any use case outside a web request, for example from a cron job, a queue worker or a one-off script. Calling the function directly works, but it skips validation. `execute` checks the input first and manages the context for you, the way a route does.
 
-## Pass a payload
+If you want the work to have a name that other people can use, there are two more specific options. A [job](/jobs) handles messages from a queue, and a [task](/tasks) is a command that someone runs by hand.
 
-For queued JSON, pass the bytes as `request_json`. Use `request` for an in-memory value. Supply only one.
+## Run a use case
+
+Pass the function, its input and a context. This worker receives a message as JSON.
 
 ```python
 from tenchi.execution import execute
@@ -18,11 +20,17 @@ async def handle_job(payload: bytes, context: AppContext) -> Todo:
     )
 ```
 
-The function receives a validated `CreateTodo` and the context you provide. If it needs an identity, supply a verified one in the context. HTTP hooks do not run here.
+`execute` looks at the function’s `request` type and validates the input against it, so `create_todo` gets a real `CreateTodo`. Use `request_json` for raw JSON, or `request` for a Python value you already have, but not both.
+
+If the input is invalid, it raises `ExecutionInputError` and your function never runs. The error lists what kind of problems there were but not the values, so it’s safe to log.
+
+## Provide the user
+
+HTTP hooks don’t run here, so nobody has checked who is asking. If the use case needs a user, put one in the context yourself, and only after you’ve confirmed who it is. The function’s own permission checks still apply.
 
 ## Adapt HTTP inputs
 
-The [complete todo endpoint](/build-a-feature) takes `params`. Jobs, tasks and tools pass `request`. A small wrapper lets both call the same function.
+Jobs, tasks, tools and `execute` all pass their input as `request`. A function written for an endpoint might take `params` or `query` instead. The one from [Add an endpoint](/build-a-feature) takes `params`, for example. A small wrapper lets you use it anyway.
 
 ```python
 # app/features/todos/use_cases/complete_todo_from_request.py
@@ -39,8 +47,9 @@ async def complete_todo_from_request(
     return await complete_todo(params=request, context=context)
 ```
 
-<details id="bind-a-task">
-<summary>Bind the adapter in app/features/todos/tasks.py</summary>
+You can now use the wrapper anywhere. Here it becomes a task, in `app/features/todos/tasks.py`.
+
+### Bind a task
 
 ```python
 from tenchi.tasks import task, task_group
@@ -53,11 +62,11 @@ tasks = task_group(
 )
 ```
 
-</details>
+The rules and permission checks stay in `complete_todo`, so they apply however it’s called.
 
-## Manage resources
+## Manage the context yourself
 
-Use `open_context` when you have a context factory result to enter and clean up.
+`context` can be a ready-made context or a function that creates one. If you want to run several use cases in the same transaction, open the context once with `open_context`.
 
 ```python
 from tenchi.execution import open_context
@@ -67,8 +76,8 @@ async with open_context(create_request_context()) as context:
     result = await execute(rebuild_index, context=context)
 ```
 
-Use [jobs](/jobs) for queued messages and [tasks](/tasks) for commands an operator runs.
+If your context manages a [transaction](/database), it commits when the block ends and rolls back if something fails.
 
-## Set an entrypoint-neutral deadline
+## Deadlines
 
-A route’s timeout only applies to HTTP. When every caller needs a deadline, bound the work inside the use case with `asyncio.timeout` and handle expiry explicitly.
+The `timeout` on a contract only applies to HTTP requests. If a function should never run longer than a certain time, no matter who calls it, use `asyncio.timeout` inside the function. Turn the timeout into one of your own [errors](/errors), so that callers know what happened.

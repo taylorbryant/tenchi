@@ -1,13 +1,14 @@
 # Signed webhooks
 
-Verify the exact bytes a provider signed before parsing the event. Bind a verifier to every contract marked `webhook=True`.
+A webhook is a request that another service sends to your app when something happens. Anyone can send a request to your URL, so the service signs each one with a secret that only the two of you know. Tenchi checks that signature before it reads the message, and your code only runs if it’s genuine.
 
-## Define the delivery
+This page builds an endpoint that hears about new project members from another system.
 
-Limit the body size and declare expected rejection errors. This example uses `public=True` so the normal user hook steps aside. The webhook verifier still runs.
+## Describe the message
 
-<details id="event-schema">
-<summary>Event schema</summary>
+Start with a model for what the service sends. Include its event ID, because you’ll need it to recognize a message that arrives twice.
+
+### Event schema
 
 ```python
 from pydantic import BaseModel, Field
@@ -20,10 +21,9 @@ class MemberAddedWebhook(BaseModel):
     user_id: str
 ```
 
-</details>
+The contract looks like any other, with `webhook=True` added. That makes the signature check mandatory, so the app won’t start until you’ve connected one.
 
-<details id="inbound-contract">
-<summary>Inbound contract</summary>
+### Inbound contract
 
 ```python
 from tenchi.contracts import contract
@@ -61,14 +61,13 @@ member_added_webhook_contract = contract(
 )
 ```
 
-</details>
+`public=True` tells your normal [authentication hook](/authentication) to skip this endpoint, because the sender isn’t one of your users. The signature check still runs. The size limit and timeout keep a bad sender from tying up your server.
 
-## Verify the signature
+## Check the signature
 
-Use the provider’s exact signing rules. This example expects a single `X-Webhook-Signature` header over the raw body. A verified request gets a service identity.
+The function that checks the signature also records who sent the message. Add a field for that to the context.
 
-<details id="application-context">
-<summary>Application context</summary>
+### Application context
 
 ```python
 from dataclasses import dataclass
@@ -83,10 +82,9 @@ class AppContext:
     service: str | None = None
 ```
 
-</details>
+Every service signs messages in its own way, so follow its documentation, and use its official library if it has one. This example expects one `X-Webhook-Signature` header that contains an HMAC of the body.
 
-<details id="verifier-for-the-example-signature-format">
-<summary>Verifier for the example signature format</summary>
+### Verifier for the example signature format
 
 ```python
 import hashlib
@@ -130,9 +128,13 @@ def create_member_added_webhook(secret: bytes):
     return webhook(member_added_webhook_contract, verify)
 ```
 
-</details>
+`request.body` holds the exact bytes that were sent. Use those rather than turning the parsed message back into JSON, because even a different space would change the signature. `compare_digest` takes the same time whether or not the values match, which makes the signature harder to guess.
 
-Bind the verifier in [`build_app`](/server#build-the-application). Keep the lifespan that supplies the database path to `create_context`.
+When the signature is wrong, raise one of the errors from the contract. Any other exception becomes a plain `500`.
+
+## Connect it
+
+Pass the result to `create_app` in the starter’s [`build_app`](/server#build-the-app), and keep the lifespan that opens the database. The secret comes from your [settings](/configuration).
 
 ```python
 return create_app(
@@ -146,14 +148,11 @@ return create_app(
 )
 ```
 
-Raise a declared `AppError` for an expected rejection. An unexpected verifier exception becomes a generic `500`.
+## Handle repeated messages
 
-## Handle redelivery
+Services send a message again if they don’t hear back in time, so the same event can arrive twice. Use its ID as an [idempotency key](/idempotency), and the second one won’t do anything.
 
-Assert the service identity in the use case. Use the provider’s event ID as an [idempotency key](/idempotency) in the same transaction as the write.
-
-<details id="record-a-notification-once">
-<summary>Record a notification once</summary>
+### Record a notification once
 
 ```python
 from tenchi.errors import AppError
@@ -190,6 +189,17 @@ async def receive_member_added_webhook(
     )
 ```
 
-</details>
+The use case also checks that the message came from the service it expects. That way, a script that calls the function directly can’t skip the check.
 
-Test an altered body, duplicate headers and a repeated valid delivery. Only the first valid delivery should create a record.
+`completed_ttl` is seven days here. Keep event IDs for at least as long as the service might try again.
+
+If the work takes a while, save a [job](/jobs) and return right away. Many services give up on a webhook that’s slow to answer.
+
+## Test it
+
+Sign a message in your test with the same secret, then try these cases. Only the first one should create a record.
+
+- A valid message
+- The same message again
+- A message whose body was changed after it was signed
+- A message with two signature headers

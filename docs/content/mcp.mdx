@@ -1,18 +1,20 @@
 # Connect a coding agent
 
-Connect an editor to Tenchi’s development tools over the Model Context Protocol (MCP). To let users call your service’s tools, see [Application MCP](/tool-mcp).
+Tenchi has an MCP server that lets a coding agent inspect your project, preview new files and run checks without leaving your editor. MCP, the Model Context Protocol, is a standard way for agents to use tools. An agent that can run shell commands can do the same things with the [CLI](/cli), so this is a convenience rather than a requirement.
+
+This server is for people working on your code. If you want to let your users’ AI tools call your app, see [Application MCP](/tool-mcp).
 
 ## Connect your editor
 
-Run `uv sync` in a generated project. Open the project in a client that reads `.mcp.json`, or register the command below in its MCP settings.
+A new project already has the right settings in `.mcp.json`. Run `uv sync`, then open the project in an editor or agent that reads that file.
 
-For an existing app, add the development dependency first.
+For an app that doesn’t have it, install the extra package first.
 
 ```shell
 uv add --dev "tenchi[mcp]"
 ```
 
-Save this as `.mcp.json` at the application root.
+Then save this as `.mcp.json` in the project’s root folder.
 
 ```json
 {
@@ -25,25 +27,34 @@ Save this as `.mcp.json` at the application root.
 }
 ```
 
-The server waits for messages on standard input. Ask the agent to read `tenchi://project/agents` and call `app_map` for `todos`.
+If your editor keeps its MCP settings somewhere else, add the same command there. You don’t start the server yourself. If you do, it looks like it’s hanging, because it’s waiting for an editor to talk to it.
 
-## Choose a tool
+To check the connection, ask the agent to read `tenchi://project/agents`, which is your project’s `AGENTS.md`, and then to call `app_map` for a feature such as `todos`.
+
+## What the agent can do
+
+These are the tools the server offers, grouped by what an agent would use them for.
 
 | Goal | Tools |
 | --- | --- |
 | Find code | `app_map`, `routes`, `doctor` |
-| Inspect capabilities | `jobs`, `tools`, `task_list`, `evaluation_list` |
-| Preview files | `make_preview` |
+| Look at jobs, tools, tasks and evaluations | `jobs`, `tools`, `task_list`, `evaluation_list` |
+| Preview new files | `make_preview` |
 | Compare snapshots | `openapi_diff`, `jobs_diff`, `tools_diff`, `evaluation_diff` |
-| Run project checks | `check`, `verify` |
+| Check the project | `check`, `verify` |
 | Check a live environment | `preflight` |
 
-`app_map` accepts an `impact` node ID and `make_preview` can preview jobs adoption.
+The server can only see files inside your project. It never edits your code. `make_preview` describes the files it would create, and the agent writes them the way it normally would, so you review them like any other change.
 
-## Control side effects
+## What to watch for
 
-Inspection and preview leave files alone. `check` and `verify` run project commands. Their output can contain whatever tests print. `preflight` contacts the configured environment.
+Most of these tools only read files, but some do more.
 
-Only enable `--allow-task-runs` for approved operations and `--allow-evaluation-runs` for approved provider usage. Both use the server’s credentials.
+- **`check` and `verify` run your project’s own commands.** Your tests can do whatever they normally do, and anything they print can end up in the result. Make sure they don’t print secrets.
+- **`preflight` connects to real services.** It uses whatever credentials the server was started with.
 
-Check `schema_version` before reading structured results. A tool call can succeed while its result reports `ok: false` or `compatible: false`.
+Two more tools are turned off until you allow them, because they can change data or cost money. `--allow-task-runs` lets an agent run your [maintenance tasks](/tasks), and `--allow-evaluation-runs` lets it run [evaluations](/evaluations) that may call a paid model. Add them to the command’s `args` only for an agent you trust with that environment.
+
+## Read the results
+
+If you write your own integration, check `schema_version` before you read a result, because it changes when the format does. A tool call can also succeed while the result says no. Look at `ok` or `compatible` to see whether the check itself passed.
