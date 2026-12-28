@@ -15,8 +15,8 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
-    "ruff>=0.16.9",
-    "uvicorn>=0.54.0",
+    "ruff>=0.17.8",
+    "uvicorn>=0.58.0",
 ]
 
 [tool.uv]
